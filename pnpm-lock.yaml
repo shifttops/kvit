@@ -119,6 +119,12 @@ importers:
 
   apps/web:
     dependencies:
+      '@fontsource-variable/inter':
+        specifier: ^6.0.1
+        version: 6.0.1
+      '@fontsource-variable/manrope':
+        specifier: ^6.0.0
+        version: 6.0.0
       '@hookform/resolvers':
         specifier: ^5.0.1
         version: 5.9.2(@sinclair/typebox@0.27.12)(ajv@8.21.0)(class-transformer@0.5.1)(class-validator@0.14.4)(react-hook-form@7.94.0(@types/react@19.3.4)(react@19.3.1))(zod@3.25.76)
@@ -500,6 +506,12 @@ packages:
 
   '@floating-ui/utils@0.2.13':
     resolution: {integrity: sha512-5dSoJ3TQsGLtUbvINWs/cpQv8VIzMF7s3axJYsYdhE7D8CFVwT60c3RTEuXZVCmwlIp36dqaeBQ5mvy4c0A2jg==}
+
+  '@fontsource-variable/inter@6.0.1':
+    resolution: {integrity: sha512-VFakf7imBMTVCdtuReS2pq/Bg7oD+aN6iEl50LgA9Xtw8+IiI94JDRfTNhzbtSrOB5a30GddSB0xLOxqvaa8Hw==}
+
+  '@fontsource-variable/manrope@6.0.0':
+    resolution: {integrity: sha512-O4giCPekPifcPoOHtKctNVySRelMBhV90JWQr5hWvU/nwRndJ2vl18owMAxeGh4mn2FY2L4+nEyBKLt2wxm9nQ==}
 
   '@hookform/resolvers@5.9.2':
     resolution: {integrity: sha512-RtjTnZqsC38s4NKp2XO3fD8IA5uyN4tB7McQ5C6uiMPcV+WWO8F+wVa3e+BXUpH2ScgxghAlwFRMVqjT9WChAQ==}
@@ -5352,6 +5364,10 @@ snapshots:
       react-dom: 19.3.1(react@19.3.1)
 
   '@floating-ui/utils@0.2.13': {}
+
+  '@fontsource-variable/inter@6.0.1': {}
+
+  '@fontsource-variable/manrope@6.0.0': {}
 
   '@hookform/resolvers@5.9.2(@sinclair/typebox@0.27.12)(ajv@8.21.0)(class-transformer@0.5.1)(class-validator@0.14.4)(react-hook-form@7.94.0(@types/react@19.3.4)(react@19.3.1))(zod@3.25.76)':
     dependencies:

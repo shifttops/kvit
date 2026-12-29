@@ -13,7 +13,7 @@ export const BrandMark: FC<BrandMarkProps> = ({ className }) => {
         K
       </span>
 
-      <span className="font-[family-name:var(--font-manrope)] text-lg font-bold tracking-tight text-[#111111]">
+      <span className="font-[family-name:var(--font-display)] text-lg font-bold tracking-tight text-[#111111]">
         Kvit
       </span>
     </span>

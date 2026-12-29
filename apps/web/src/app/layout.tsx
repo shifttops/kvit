@@ -1,24 +1,12 @@
 import type { ReactNode } from 'react';
 import type { Metadata } from 'next';
-import { Inter, Manrope } from 'next/font/google';
+
+import '@fontsource-variable/inter';
+import '@fontsource-variable/manrope';
 
 import { Providers } from './providers';
 
 import './globals.css';
-
-const manrope = Manrope({
-  subsets: ['latin', 'cyrillic'],
-  weight: ['600', '700', '800'],
-  variable: '--font-manrope',
-  display: 'swap',
-});
-
-const inter = Inter({
-  subsets: ['latin', 'cyrillic'],
-  weight: ['400', '500', '600', '700'],
-  variable: '--font-inter',
-  display: 'swap',
-});
 
 export const metadata: Metadata = {
   title: 'Kvit — совместный учёт расходов',
@@ -35,7 +23,7 @@ type RootLayoutProps = {
 
 export default function RootLayout({ children }: RootLayoutProps) {
   return (
-    <html lang="ru" className={`${manrope.variable} ${inter.variable}`}>
+    <html lang="ru">
       <body className="min-h-screen antialiased">
         <Providers>{children}</Providers>
       </body>
