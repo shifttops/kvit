@@ -12,6 +12,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { AuthGuard } from '../auth/auth.guard';
 import { type AuthUser, CurrentUser } from '../auth/current-user.decorator';
 import { CreateExpenseDto } from './dto/create-expense.dto';
@@ -73,6 +74,7 @@ export class GroupsController {
 
   @Post(':groupId/invite/rotate')
   @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @UseGuards(GroupMemberGuard)
   async rotateInvite(
     @Param('groupId', ParseUUIDPipe) groupId: string,

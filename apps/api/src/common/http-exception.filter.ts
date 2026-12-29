@@ -8,6 +8,57 @@ import {
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 
+interface HttpLikeError {
+  statusCode?: unknown;
+  status?: unknown;
+  expose?: unknown;
+  type?: unknown;
+  message?: unknown;
+}
+
+function extractClientHttpError(exception: unknown): { status: number; message: string } | null {
+  if (typeof exception !== 'object' || exception === null) {
+    return null;
+  }
+
+  const err = exception as HttpLikeError;
+  const rawStatus =
+    typeof err.statusCode === 'number'
+      ? err.statusCode
+      : typeof err.status === 'number'
+        ? err.status
+        : null;
+
+  if (rawStatus === null || !Number.isInteger(rawStatus) || rawStatus < 400 || rawStatus >= 500) {
+    return null;
+  }
+
+  if (rawStatus === HttpStatus.PAYLOAD_TOO_LARGE || err.type === 'entity.too.large') {
+    return {
+      status: HttpStatus.PAYLOAD_TOO_LARGE,
+      message: 'Слишком большой размер запроса',
+    };
+  }
+
+  if (err.expose !== true) {
+    return null;
+  }
+
+  if (err.type === 'entity.parse.failed') {
+    return {
+      status: HttpStatus.BAD_REQUEST,
+      message: 'Некорректный JSON в теле запроса',
+    };
+  }
+
+  const message =
+    typeof err.message === 'string' && err.message.trim().length > 0
+      ? err.message
+      : 'Некорректный запрос';
+
+  return { status: rawStatus, message };
+}
+
 @Catch()
 export class GlobalExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(GlobalExceptionFilter.name);
@@ -35,6 +86,16 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       res.status(status).json({
         statusCode: status,
         message,
+        path: safePath,
+      });
+      return;
+    }
+
+    const clientError = extractClientHttpError(exception);
+    if (clientError) {
+      res.status(clientError.status).json({
+        statusCode: clientError.status,
+        message: clientError.message,
         path: safePath,
       });
       return;

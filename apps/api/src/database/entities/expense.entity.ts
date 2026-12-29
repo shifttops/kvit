@@ -53,7 +53,7 @@ export class ExpenseEntity {
   @Column({ name: 'expense_date', type: 'date' })
   expenseDate: string;
 
-  @OneToMany(() => ExpenseShareEntity, (s) => s.expense, { cascade: true })
+  @OneToMany(() => ExpenseShareEntity, (s) => s.expense)
   shares: ExpenseShareEntity[];
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })

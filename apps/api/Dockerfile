@@ -22,4 +22,4 @@ COPY --from=build --chown=node:node /app/apps/api/package.json ./apps/api/packag
 USER node
 WORKDIR /app/apps/api
 EXPOSE 3140
-CMD ["sh", "-c", "DATABASE_URL=\"${MIGRATION_DATABASE_URL:-$DATABASE_URL}\" node ./node_modules/typeorm/cli.js migration:run -d dist/database/data-source.js && if [ \"$SEED_DEMO\" = \"true\" ]; then DATABASE_URL=\"${MIGRATION_DATABASE_URL:-$DATABASE_URL}\" node dist/database/seeds/seed-demo.js; fi && unset MIGRATION_DATABASE_URL DB_APP_PASSWORD && exec node dist/main.js"]
+CMD ["sh", "-c", "set -e; if [ \"$NODE_ENV\" = \"production\" ] && [ -z \"$DB_APP_PASSWORD\" ]; then echo 'ERROR: DB_APP_PASSWORD must be set when NODE_ENV=production' >&2; exit 1; fi; DATABASE_URL=\"${MIGRATION_DATABASE_URL:-$DATABASE_URL}\" node ./node_modules/typeorm/cli.js migration:run -d dist/database/data-source.js; if [ \"$SEED_DEMO\" = \"true\" ]; then DATABASE_URL=\"${MIGRATION_DATABASE_URL:-$DATABASE_URL}\" node dist/database/seeds/seed-demo.js; fi; unset MIGRATION_DATABASE_URL DB_APP_PASSWORD DEMO_USER_PASSWORD DEMO_INVITE_TOKEN; exec node dist/main.js"]

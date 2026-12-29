@@ -1,7 +1,7 @@
 'use client';
 
-import { type FC, useState } from 'react';
-import { Check, Copy, RefreshCw } from 'lucide-react';
+import { type FC, useEffect, useRef, useState } from 'react';
+import { Check, Copy, Loader2, RefreshCw } from 'lucide-react';
 
 import { type MemberRole, useRotateInvite } from '~/shared/api/groups';
 import { Button } from '~/shared/ui/button';
@@ -13,6 +13,7 @@ import {
   DialogTitle,
 } from '~/shared/ui/dialog';
 import { Input } from '~/shared/ui/input';
+import { InlineErrorBanner } from '~/shared/ui/state-card';
 
 type InviteDialogProps = {
   open: boolean;
@@ -32,31 +33,69 @@ export const InviteDialog: FC<InviteDialogProps> = ({
   myRole,
 }) => {
   const rotateInvite = useRotateInvite(groupId);
-  const [copied, setCopied] = useState(false);
+  const resetRotateError = rotateInvite.reset;
 
-  const origin =
-    typeof window !== 'undefined'
-      ? window.location.origin
-      : (process.env.NEXT_PUBLIC_APP_URL ?? 'https://kvit.cupworks.dev');
+  const [origin, setOrigin] = useState(process.env.NEXT_PUBLIC_APP_URL ?? '');
+  const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState<string | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const wasOpenRef = useRef(false);
+
+  useEffect(() => {
+    setOrigin(window.location.origin);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const justOpened = open && !wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (!justOpened) return;
+
+    resetRotateError();
+    setCopyError(null);
+    setCopied(false);
+  }, [open, resetRotateError]);
+
   const inviteUrl = `${origin}/invite/${inviteToken}`;
 
   const handleCopy = async () => {
+    setCopyError(null);
+    if (copyTimerRef.current) {
+      clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+
     try {
       await navigator.clipboard.writeText(inviteUrl);
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
+      copyTimerRef.current = setTimeout(() => {
+        setCopied(false);
+        copyTimerRef.current = null;
+      }, 2000);
     } catch {
       setCopied(false);
+      setCopyError('Не удалось скопировать ссылку. Скопируйте её вручную из поля выше.');
     }
   };
 
-  const handleRotate = () => rotateInvite.mutate();
+  const handleRotate = () => {
+    if (rotateInvite.isPending) return;
+    setCopyError(null);
+    rotateInvite.mutate();
+  };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-[460px]">
         <DialogHeader>
-          <DialogTitle>Пригласить в «{groupName}»</DialogTitle>
+          <DialogTitle className="break-words">Пригласить в «{groupName}»</DialogTitle>
 
           <DialogDescription>
             Отправьте эту ссылку друзьям — после входа они смогут вступить в группу и видеть общие
@@ -80,13 +119,15 @@ export const InviteDialog: FC<InviteDialogProps> = ({
             </Button>
           </div>
 
+          {copyError ? (
+            <InlineErrorBanner message={copyError} onDismiss={() => setCopyError(null)} />
+          ) : null}
+
           {rotateInvite.error ? (
-            <div
-              role="alert"
-              className="rounded-lg border border-[#111111] bg-[#F4F4F5] px-3 py-2 text-xs text-[#111111]"
-            >
-              {rotateInvite.error.message}
-            </div>
+            <InlineErrorBanner
+              message={rotateInvite.error.message}
+              onDismiss={() => resetRotateError()}
+            />
           ) : null}
 
           {myRole === 'owner' ? (
@@ -99,7 +140,11 @@ export const InviteDialog: FC<InviteDialogProps> = ({
                 disabled={rotateInvite.isPending}
                 className="px-2 text-xs"
               >
-                <RefreshCw className="h-3.5 w-3.5" />
+                {rotateInvite.isPending ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <RefreshCw className="h-3.5 w-3.5" />
+                )}
 
                 {rotateInvite.isPending ? 'Обновляем...' : 'Обновить ссылку'}
               </Button>

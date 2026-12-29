@@ -15,7 +15,11 @@ export function sanitizeNextUrl(raw?: string | null): string {
     if (parsed.origin !== 'https://kvit.local') {
       return '/groups';
     }
-    if (parsed.pathname.startsWith('/groups') || parsed.pathname.startsWith('/invite/')) {
+    if (
+      parsed.pathname === '/groups' ||
+      parsed.pathname.startsWith('/groups/') ||
+      parsed.pathname.startsWith('/invite/')
+    ) {
       return `${parsed.pathname}${parsed.search}`;
     }
     return '/groups';

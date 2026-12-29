@@ -12,7 +12,7 @@ import {
 import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { AuthGuard } from './auth.guard';
-import { AuthService, SESSION_COOKIE_NAME } from './auth.service';
+import { AuthService, readSessionCookie, SESSION_COOKIE_NAME } from './auth.service';
 import { type AuthenticatedRequest, type AuthUser, CurrentUser } from './current-user.decorator';
 import { DemoLoginDto } from './dto/demo-login.dto';
 import { LoginDto } from './dto/login.dto';
@@ -29,8 +29,8 @@ export class AuthController {
     @Req() req: AuthenticatedRequest,
     @Res({ passthrough: true }) res: Response
   ) {
-    const { user, token } = await this.authService.register(dto);
-    await this.revokePreviousSession(req);
+    const previousToken = readSessionCookie(req);
+    const { user, token } = await this.authService.register(dto, previousToken);
     this.setSessionCookie(res, token);
     return { user };
   }
@@ -43,8 +43,8 @@ export class AuthController {
     @Req() req: AuthenticatedRequest,
     @Res({ passthrough: true }) res: Response
   ) {
-    const { user, token } = await this.authService.login(dto);
-    await this.revokePreviousSession(req);
+    const previousToken = readSessionCookie(req);
+    const { user, token } = await this.authService.login(dto, previousToken);
     this.setSessionCookie(res, token);
     return { user };
   }
@@ -57,8 +57,8 @@ export class AuthController {
     @Req() req: AuthenticatedRequest,
     @Res({ passthrough: true }) res: Response
   ) {
-    const { user, token } = await this.authService.loginDemo(dto.persona ?? 'sasha');
-    await this.revokePreviousSession(req);
+    const previousToken = readSessionCookie(req);
+    const { user, token } = await this.authService.loginDemo(dto.persona ?? 'sasha', previousToken);
     this.setSessionCookie(res, token);
     return { user };
   }
@@ -66,7 +66,7 @@ export class AuthController {
   @Post('logout')
   @HttpCode(HttpStatus.NO_CONTENT)
   async logout(@Req() req: AuthenticatedRequest, @Res({ passthrough: true }) res: Response) {
-    const token = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
+    const token = readSessionCookie(req);
     await this.authService.revokeSession(token);
     res.clearCookie(SESSION_COOKIE_NAME, {
       httpOnly: true,
@@ -80,13 +80,6 @@ export class AuthController {
   @UseGuards(AuthGuard)
   me(@CurrentUser() user: AuthUser) {
     return { user };
-  }
-
-  private async revokePreviousSession(req: AuthenticatedRequest): Promise<void> {
-    const previousToken = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
-    if (previousToken) {
-      await this.authService.revokeSession(previousToken);
-    }
   }
 
   private setSessionCookie(res: Response, token: string): void {

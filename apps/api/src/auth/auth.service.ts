@@ -2,6 +2,7 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -22,8 +23,17 @@ import type { RegisterDto } from './dto/register.dto';
 export const SESSION_COOKIE_NAME = 'kvit_sid';
 const SESSION_KEY_PREFIX = 'kvit:sess:';
 
+export function readSessionCookie(req: { cookies?: unknown }): string | undefined {
+  if (typeof req.cookies !== 'object' || req.cookies === null) {
+    return undefined;
+  }
+  const raw: unknown = (req.cookies as Record<string, unknown>)[SESSION_COOKIE_NAME];
+  return typeof raw === 'string' ? raw : undefined;
+}
+
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
   private readonly sessionTtlMs: number;
 
   constructor(
@@ -52,7 +62,10 @@ export class AuthService {
     return this.configService.get<string>('NODE_ENV') !== 'production';
   }
 
-  async register(dto: RegisterDto): Promise<{ user: AuthUser; token: string }> {
+  async register(
+    dto: RegisterDto,
+    previousToken?: unknown
+  ): Promise<{ user: AuthUser; token: string }> {
     const normalizedEmail = dto.email.trim().toLowerCase();
     const trimmedName = dto.name.trim();
 
@@ -79,6 +92,7 @@ export class AuthService {
     }
 
     const authUser: AuthUser = { id: saved.id, email: saved.email, name: saved.name };
+    await this.revokeSession(previousToken);
     const token = await this.createSession(authUser);
     return {
       user: authUser,
@@ -86,7 +100,7 @@ export class AuthService {
     };
   }
 
-  async login(dto: LoginDto): Promise<{ user: AuthUser; token: string }> {
+  async login(dto: LoginDto, previousToken?: unknown): Promise<{ user: AuthUser; token: string }> {
     const normalizedEmail = dto.email.trim().toLowerCase();
     const user = await this.usersRepo
       .createQueryBuilder('user')
@@ -107,6 +121,7 @@ export class AuthService {
     }
 
     const authUser: AuthUser = { id: user.id, email: user.email, name: user.name };
+    await this.revokeSession(previousToken);
     const token = await this.createSession(authUser);
     return {
       user: authUser,
@@ -114,7 +129,10 @@ export class AuthService {
     };
   }
 
-  async loginDemo(persona: 'sasha' | 'petya' | 'dima' = 'sasha'): Promise<{
+  async loginDemo(
+    persona: 'sasha' | 'petya' | 'dima' = 'sasha',
+    previousToken?: unknown
+  ): Promise<{
     user: AuthUser;
     token: string;
   }> {
@@ -127,6 +145,7 @@ export class AuthService {
       throw new UnauthorizedException('Демо-аккаунт не найден. Выполните seed:demo');
     }
     const authUser: AuthUser = { id: user.id, email: user.email, name: user.name };
+    await this.revokeSession(previousToken);
     const token = await this.createSession(authUser);
     return {
       user: authUser,
@@ -134,8 +153,8 @@ export class AuthService {
     };
   }
 
-  async resolveSession(rawToken: string | undefined): Promise<AuthUser | null> {
-    if (!rawToken || rawToken.length < 16) return null;
+  async resolveSession(rawToken: unknown): Promise<AuthUser | null> {
+    if (typeof rawToken !== 'string' || rawToken.length < 16) return null;
     const raw = await this.redisService.get(this.sessionKey(rawToken));
     if (!raw) return null;
 
@@ -157,14 +176,18 @@ export class AuthService {
           name: parsed.name,
         };
       }
+      this.logger.warn('Session payload in Redis failed shape validation');
       return null;
-    } catch {
+    } catch (err: unknown) {
+      this.logger.warn(
+        `Failed to parse session payload from Redis: ${err instanceof Error ? err.message : String(err)}`
+      );
       return null;
     }
   }
 
-  async revokeSession(rawToken: string | undefined): Promise<void> {
-    if (!rawToken) return;
+  async revokeSession(rawToken: unknown): Promise<void> {
+    if (typeof rawToken !== 'string' || rawToken.length === 0) return;
     await this.redisService.del(this.sessionKey(rawToken));
   }
 

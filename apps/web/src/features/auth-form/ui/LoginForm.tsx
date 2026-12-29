@@ -3,9 +3,8 @@
 import { type FC, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Eye, EyeOff } from 'lucide-react';
+import { Eye, EyeOff, Loader2 } from 'lucide-react';
 import { z } from 'zod';
 
 import { useDemoLogin, useLogin } from '~/shared/api/auth';
@@ -15,9 +14,10 @@ import { Button } from '~/shared/ui/button';
 import { Input } from '~/shared/ui/input';
 import { Label } from '~/shared/ui/label';
 import { Separator } from '~/shared/ui/separator';
+import { InlineErrorBanner } from '~/shared/ui/state-card';
 
 const loginSchema = z.object({
-  email: z.string().email('Укажите корректный email'),
+  email: z.string().trim().email('Укажите корректный email'),
   password: z.string().min(1, 'Введите пароль'),
 });
 
@@ -28,7 +28,6 @@ type LoginFormProps = {
 };
 
 export const LoginForm: FC<LoginFormProps> = ({ nextUrl }) => {
-  const router = useRouter();
   const loginMutation = useLogin();
   const demoMutation = useDemoLogin();
   const [showPassword, setShowPassword] = useState(false);
@@ -39,25 +38,28 @@ export const LoginForm: FC<LoginFormProps> = ({ nextUrl }) => {
     formState: { errors },
   } = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
+    defaultValues: { email: '', password: '' },
   });
 
+  const isAuthPending = loginMutation.isPending || demoMutation.isPending;
   const targetAfterAuth = sanitizeNextUrl(nextUrl);
   const serverError = loginMutation.error?.message ?? demoMutation.error?.message ?? null;
 
+  const handleDismissServerError = () => {
+    loginMutation.reset();
+    demoMutation.reset();
+  };
+
   const handleFormSubmit = (values: LoginFormValues) => {
-    loginMutation.mutate(values, {
-      onSuccess: () => {
-        router.push(targetAfterAuth);
-      },
-    });
+    if (isAuthPending) return;
+    demoMutation.reset();
+    loginMutation.mutate(values);
   };
 
   const handleDemoClick = () => {
-    demoMutation.mutate('sasha', {
-      onSuccess: () => {
-        router.push(targetAfterAuth);
-      },
-    });
+    if (isAuthPending) return;
+    loginMutation.reset();
+    demoMutation.mutate('sasha');
   };
 
   const handleTogglePassword = () => setShowPassword((prev) => !prev);
@@ -80,7 +82,7 @@ export const LoginForm: FC<LoginFormProps> = ({ nextUrl }) => {
           <p className="mt-1.5 text-sm text-[#71717A]">Учёт общих расходов без лишних расчётов</p>
         </div>
 
-        <form onSubmit={handleSubmit(handleFormSubmit)} className="space-y-4">
+        <form noValidate onSubmit={handleSubmit(handleFormSubmit)} className="space-y-4">
           <div className="space-y-1.5">
             <Label htmlFor="login-email">Email</Label>
 
@@ -95,7 +97,7 @@ export const LoginForm: FC<LoginFormProps> = ({ nextUrl }) => {
             />
 
             {errors.email ? (
-              <p id="login-email-error" className="text-xs text-[#111111]">
+              <p id="login-email-error" role="alert" className="text-xs text-[#111111]">
                 {errors.email.message}
               </p>
             ) : null}
@@ -120,29 +122,25 @@ export const LoginForm: FC<LoginFormProps> = ({ nextUrl }) => {
                 type="button"
                 onClick={handleTogglePassword}
                 aria-label={showPassword ? 'Скрыть пароль' : 'Показать пароль'}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer rounded p-1 text-[#71717A] hover:text-[#111111] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#111111]"
+                className="absolute top-1/2 right-2.5 -translate-y-1/2 cursor-pointer rounded p-1 text-[#71717A] hover:text-[#111111] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#111111]"
               >
                 {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
             </div>
 
             {errors.password ? (
-              <p id="login-password-error" className="text-xs text-[#111111]">
+              <p id="login-password-error" role="alert" className="text-xs text-[#111111]">
                 {errors.password.message}
               </p>
             ) : null}
           </div>
 
           {serverError ? (
-            <div
-              role="alert"
-              className="rounded-lg border border-[#111111] bg-[#F4F4F5] px-3 py-2 text-xs text-[#111111]"
-            >
-              {serverError}
-            </div>
+            <InlineErrorBanner message={serverError} onDismiss={handleDismissServerError} />
           ) : null}
 
-          <Button type="submit" className="w-full" disabled={loginMutation.isPending}>
+          <Button type="submit" className="w-full" disabled={isAuthPending}>
+            {loginMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
             {loginMutation.isPending ? 'Входим...' : 'Войти'}
           </Button>
         </form>
@@ -167,8 +165,9 @@ export const LoginForm: FC<LoginFormProps> = ({ nextUrl }) => {
             variant="outline"
             className="mt-3 w-full bg-white hover:bg-[#FAFAFA]"
             onClick={handleDemoClick}
-            disabled={demoMutation.isPending}
+            disabled={isAuthPending}
           >
+            {demoMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
             {demoMutation.isPending ? 'Открываем демо...' : 'Войти как Саша (демо)'}
           </Button>
         </div>

@@ -1,9 +1,10 @@
 'use client';
 
-import type { FC } from 'react';
+import { type FC, useEffect, useRef } from 'react';
 import { useForm } from 'react-hook-form';
 import { useRouter } from 'next/navigation';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { Loader2 } from 'lucide-react';
 import { z } from 'zod';
 
 import { useCreateGroup } from '~/shared/api/groups';
@@ -18,6 +19,7 @@ import {
 } from '~/shared/ui/dialog';
 import { Input } from '~/shared/ui/input';
 import { Label } from '~/shared/ui/label';
+import { InlineErrorBanner } from '~/shared/ui/state-card';
 import { Textarea } from '~/shared/ui/textarea';
 
 const createGroupSchema = z.object({
@@ -35,6 +37,8 @@ type CreateGroupDialogProps = {
 export const CreateGroupDialog: FC<CreateGroupDialogProps> = ({ open, onOpenChange }) => {
   const router = useRouter();
   const createGroup = useCreateGroup();
+  const resetMutation = createGroup.reset;
+  const wasOpenRef = useRef(false);
 
   const {
     register,
@@ -46,10 +50,20 @@ export const CreateGroupDialog: FC<CreateGroupDialogProps> = ({ open, onOpenChan
     defaultValues: { name: '', description: '' },
   });
 
+  useEffect(() => {
+    const justOpened = open && !wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (!justOpened) return;
+
+    reset({ name: '', description: '' });
+    resetMutation();
+  }, [open, reset, resetMutation]);
+
   const handleDialogChange = (nextOpen: boolean) => {
+    if (createGroup.isPending && !nextOpen) return;
     if (!nextOpen) {
       reset();
-      createGroup.reset();
+      resetMutation();
     }
     onOpenChange(nextOpen);
   };
@@ -59,6 +73,7 @@ export const CreateGroupDialog: FC<CreateGroupDialogProps> = ({ open, onOpenChan
   };
 
   const handleFormSubmit = (values: CreateGroupValues) => {
+    if (createGroup.isPending) return;
     createGroup.mutate(
       {
         name: values.name,
@@ -76,7 +91,7 @@ export const CreateGroupDialog: FC<CreateGroupDialogProps> = ({ open, onOpenChan
 
   return (
     <Dialog open={open} onOpenChange={handleDialogChange}>
-      <DialogContent className="sm:max-w-[460px]">
+      <DialogContent showCloseButton={!createGroup.isPending} className="sm:max-w-[460px]">
         <DialogHeader>
           <DialogTitle>Новая группа</DialogTitle>
 
@@ -85,17 +100,23 @@ export const CreateGroupDialog: FC<CreateGroupDialogProps> = ({ open, onOpenChan
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit(handleFormSubmit)} className="space-y-4">
+        <form noValidate onSubmit={handleSubmit(handleFormSubmit)} className="space-y-4">
           <div className="space-y-1.5">
             <Label htmlFor="group-name">Название группы</Label>
 
             <Input
               id="group-name"
               placeholder="Например, Выходные в Минске"
+              aria-invalid={Boolean(errors.name)}
+              aria-describedby={errors.name ? 'group-name-error' : undefined}
               {...register('name')}
             />
 
-            {errors.name ? <p className="text-xs text-[#111111]">{errors.name.message}</p> : null}
+            {errors.name ? (
+              <p id="group-name-error" role="alert" className="text-xs text-[#111111]">
+                {errors.name.message}
+              </p>
+            ) : null}
           </div>
 
           <div className="space-y-1.5">
@@ -105,26 +126,37 @@ export const CreateGroupDialog: FC<CreateGroupDialogProps> = ({ open, onOpenChan
               id="group-desc"
               rows={3}
               placeholder="Билеты, жильё, общие ужины"
+              aria-invalid={Boolean(errors.description)}
+              aria-describedby={errors.description ? 'group-desc-error' : undefined}
               {...register('description')}
             />
 
             {errors.description ? (
-              <p className="text-xs text-[#111111]">{errors.description.message}</p>
+              <p id="group-desc-error" role="alert" className="text-xs text-[#111111]">
+                {errors.description.message}
+              </p>
             ) : null}
           </div>
 
           {createGroup.error ? (
-            <div className="rounded-lg border border-[#111111] bg-[#F4F4F5] px-3 py-2 text-xs text-[#111111]">
-              {createGroup.error.message}
-            </div>
+            <InlineErrorBanner
+              message={createGroup.error.message}
+              onDismiss={() => resetMutation()}
+            />
           ) : null}
 
           <DialogFooter>
-            <Button type="button" variant="ghost" onClick={handleClose}>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={handleClose}
+              disabled={createGroup.isPending}
+            >
               Отмена
             </Button>
 
             <Button type="submit" disabled={createGroup.isPending}>
+              {createGroup.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
               {createGroup.isPending ? 'Создаём...' : 'Создать группу'}
             </Button>
           </DialogFooter>

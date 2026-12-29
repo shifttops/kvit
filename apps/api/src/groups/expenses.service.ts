@@ -63,6 +63,21 @@ export class ExpensesService {
     dto: CreateExpenseDto
   ) {
     return this.rlsContext.runAsUser(currentUserId, async (manager) => {
+      // Check visibility and author/owner permission before acquiring FOR UPDATE:
+      // PostgreSQL evaluates the UPDATE RLS policy on SELECT ... FOR UPDATE,
+      // which would otherwise hide another member's expense as 404 instead of 403.
+      const visible = await manager.findOne(ExpenseEntity, {
+        where: { id: expenseId, groupId },
+      });
+      if (!visible) {
+        throw new NotFoundException('Расход не найден');
+      }
+      if (myRole !== 'owner' && visible.createdByUserId !== currentUserId) {
+        throw new ForbiddenException(
+          'Редактировать расход может только автор или создатель группы'
+        );
+      }
+
       const existing = await manager
         .createQueryBuilder(ExpenseEntity, 'expense')
         .setLock('pessimistic_write')
@@ -71,11 +86,6 @@ export class ExpensesService {
 
       if (!existing) {
         throw new NotFoundException('Расход не найден');
-      }
-      if (myRole !== 'owner' && existing.createdByUserId !== currentUserId) {
-        throw new ForbiddenException(
-          'Редактировать расход может только автор или создатель группы'
-        );
       }
 
       const members = await manager.find(GroupMemberEntity, { where: { groupId } });

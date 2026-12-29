@@ -22,7 +22,19 @@ import prettierConfig from 'eslint-config-prettier';
 import simpleImportSort from 'eslint-plugin-simple-import-sort';
 
 export default tseslint.config([
-  globalIgnores(['.next', 'out', 'next-env.d.ts', 'src/shared/ui/**']),
+  globalIgnores([
+    '.next',
+    'out',
+    'next-env.d.ts',
+    'src/shared/ui/button.tsx',
+    'src/shared/ui/checkbox.tsx',
+    'src/shared/ui/dialog.tsx',
+    'src/shared/ui/input.tsx',
+    'src/shared/ui/label.tsx',
+    'src/shared/ui/select.tsx',
+    'src/shared/ui/separator.tsx',
+    'src/shared/ui/textarea.tsx',
+  ]),
   {
     files: ['**/*.{ts,tsx}'],
     extends: [

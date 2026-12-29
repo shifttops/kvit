@@ -1,28 +1,34 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 
-import { LoginForm } from '~/features/auth-form';
 import { useMe } from '~/shared/api/auth';
+import { PageLoadingSkeleton } from '~/shared/ui/skeleton';
+import { ErrorStateCard } from '~/shared/ui/state-card';
 
 export default function HomePage() {
   const router = useRouter();
-  const { data: user, isLoading } = useMe();
+  const { data: user, isLoading, error, refetch, isFetching } = useMe();
+  const hasRedirectedRef = useRef(false);
 
   useEffect(() => {
-    if (!isLoading && user) {
-      router.replace('/groups');
-    }
-  }, [isLoading, user, router]);
+    if (isLoading || error || hasRedirectedRef.current) return;
+    hasRedirectedRef.current = true;
+    router.replace(user ? '/groups' : '/login');
+  }, [isLoading, error, user, router]);
 
-  if (isLoading || user) {
+  if (error) {
     return (
-      <div className="flex min-h-screen items-center justify-center text-sm text-[#71717A]">
-        Загрузка...
-      </div>
+      <ErrorStateCard
+        fullScreen
+        title="Не удалось загрузить данные"
+        description={error.message || 'Сервер временно недоступен. Попробуйте ещё раз.'}
+        onRetry={() => void refetch()}
+        isRetrying={isFetching}
+      />
     );
   }
 
-  return <LoginForm />;
+  return <PageLoadingSkeleton />;
 }

@@ -1,6 +1,6 @@
 # Kvit Web — Next.js + shadcn/ui (FSD)
 
-Extends root `../../AGENTS.md`. Stack: Next.js 16 (App Router), TypeScript strict, Tailwind CSS 4, shadcn/ui, TanStack Query, React Hook Form + Zod.
+Extends root `../../AGENTS.md`. Stack: Next.js 15 (App Router), TypeScript strict, Tailwind CSS 4, shadcn/ui, TanStack Query, React Hook Form + Zod.
 
 ## Feature-Sliced Design (FSD)
 ```

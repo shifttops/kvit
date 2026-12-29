@@ -3,18 +3,20 @@
 import type { FC } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { LogOut } from 'lucide-react';
+import { Loader2, LogOut } from 'lucide-react';
 
-import { useLogout, type UserDto } from '~/shared/api/auth';
+import { clearLogoutIntent, markLogoutIntent, useLogout, type UserDto } from '~/shared/api/auth';
 import { cn } from '~/shared/lib/utils';
 import { BrandMark } from '~/shared/ui/BrandMark';
 import { Button } from '~/shared/ui/button';
+import { InlineErrorBanner } from '~/shared/ui/state-card';
 
 type AppHeaderProps = {
   user: UserDto;
+  redirectOnLogout?: boolean;
 };
 
-export const AppHeader: FC<AppHeaderProps> = ({ user }) => {
+export const AppHeader: FC<AppHeaderProps> = ({ user, redirectOnLogout = false }) => {
   const pathname = usePathname();
   const router = useRouter();
   const logout = useLogout();
@@ -23,9 +25,18 @@ export const AppHeader: FC<AppHeaderProps> = ({ user }) => {
   const initial = user.name.trim().charAt(0).toUpperCase() || 'U';
 
   const handleLogout = () => {
+    if (logout.isPending) return;
+    logout.reset();
+    markLogoutIntent();
     logout.mutate(undefined, {
       onSuccess: () => {
-        router.push('/login');
+        if (redirectOnLogout) {
+          clearLogoutIntent();
+          router.replace('/login');
+        }
+      },
+      onError: () => {
+        clearLogoutIntent();
       },
     });
   };
@@ -77,12 +88,27 @@ export const AppHeader: FC<AppHeaderProps> = ({ user }) => {
             disabled={logout.isPending}
             className="text-[#71717A] hover:text-[#111111]"
           >
-            <LogOut className="h-4 w-4" />
+            {logout.isPending ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <LogOut className="h-4 w-4" />
+            )}
 
-            <span className="hidden sm:inline">Выйти</span>
+            <span className="hidden sm:inline">{logout.isPending ? 'Выходим...' : 'Выйти'}</span>
           </Button>
         </div>
       </div>
+
+      {logout.error ? (
+        <div className="border-t border-[#E4E4E7] bg-[#FAFAFA] px-4 py-2 sm:px-6">
+          <div className="mx-auto max-w-[1120px]">
+            <InlineErrorBanner
+              message={`Не удалось выйти из аккаунта: ${logout.error.message}`}
+              onDismiss={() => logout.reset()}
+            />
+          </div>
+        </div>
+      ) : null}
     </header>
   );
 };

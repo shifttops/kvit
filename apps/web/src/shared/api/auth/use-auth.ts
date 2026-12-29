@@ -3,17 +3,19 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { ApiError, apiFetch } from '~/shared/api/client';
+import { AUTH_QUERY_KEY, GROUPS_QUERY_KEY } from '~/shared/api/query-keys';
 
 import type { AuthResponse, LoginPayload, RegisterPayload } from './auth.model';
+import { clearLogoutIntent } from './logout-intent';
 
-export const AUTH_QUERY_KEY = ['auth', 'me'] as const;
+export { AUTH_QUERY_KEY };
 
 export function useMe() {
   return useQuery({
     queryKey: AUTH_QUERY_KEY,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       try {
-        const res = await apiFetch<AuthResponse>('/auth/me');
+        const res = await apiFetch<AuthResponse>('/auth/me', { signal });
         return res.user;
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
@@ -36,9 +38,11 @@ export function useLogin() {
         method: 'POST',
         body: JSON.stringify(payload),
       }),
-    onSuccess: (data) => {
+    onSuccess: async (data) => {
+      clearLogoutIntent();
+      await queryClient.cancelQueries({ queryKey: GROUPS_QUERY_KEY });
+      queryClient.removeQueries({ queryKey: GROUPS_QUERY_KEY });
       queryClient.setQueryData(AUTH_QUERY_KEY, data.user);
-      queryClient.removeQueries({ queryKey: ['groups'] });
     },
   });
 }
@@ -52,9 +56,11 @@ export function useRegister() {
         method: 'POST',
         body: JSON.stringify(payload),
       }),
-    onSuccess: (data) => {
+    onSuccess: async (data) => {
+      clearLogoutIntent();
+      await queryClient.cancelQueries({ queryKey: GROUPS_QUERY_KEY });
+      queryClient.removeQueries({ queryKey: GROUPS_QUERY_KEY });
       queryClient.setQueryData(AUTH_QUERY_KEY, data.user);
-      queryClient.removeQueries({ queryKey: ['groups'] });
     },
   });
 }
@@ -68,9 +74,11 @@ export function useDemoLogin() {
         method: 'POST',
         body: JSON.stringify({ persona }),
       }),
-    onSuccess: (data) => {
+    onSuccess: async (data) => {
+      clearLogoutIntent();
+      await queryClient.cancelQueries({ queryKey: GROUPS_QUERY_KEY });
+      queryClient.removeQueries({ queryKey: GROUPS_QUERY_KEY });
       queryClient.setQueryData(AUTH_QUERY_KEY, data.user);
-      queryClient.removeQueries({ queryKey: ['groups'] });
     },
   });
 }
@@ -83,9 +91,10 @@ export function useLogout() {
       apiFetch<void>('/auth/logout', {
         method: 'POST',
       }),
-    onSuccess: () => {
+    onSuccess: async () => {
+      await queryClient.cancelQueries({ queryKey: GROUPS_QUERY_KEY });
+      queryClient.removeQueries({ queryKey: GROUPS_QUERY_KEY });
       queryClient.setQueryData(AUTH_QUERY_KEY, null);
-      queryClient.removeQueries({ queryKey: ['groups'] });
     },
   });
 }

@@ -10,7 +10,13 @@ export class RedisService implements OnModuleDestroy {
   private readonly client: Redis;
 
   constructor(private readonly configService: ConfigService) {
-    const url = this.configService.get<string>('REDIS_URL', DEFAULT_REDIS_URL) || DEFAULT_REDIS_URL;
+    const isProd =
+      (this.configService.get<string>('NODE_ENV') ?? process.env.NODE_ENV) === 'production';
+    const configuredUrl = this.configService.get<string>('REDIS_URL')?.trim();
+    if (isProd && !configuredUrl) {
+      throw new Error('REDIS_URL must be explicitly set in production');
+    }
+    const url = configuredUrl || DEFAULT_REDIS_URL;
     this.client = new Redis(url, {
       maxRetriesPerRequest: 3,
       enableReadyCheck: true,

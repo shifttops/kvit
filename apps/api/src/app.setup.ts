@@ -2,14 +2,10 @@ import { type INestApplication, ValidationPipe } from '@nestjs/common';
 import cookieParser from 'cookie-parser';
 import type { Express, NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';
+import { SESSION_COOKIE_NAME } from './auth/auth.service';
 import { GlobalExceptionFilter } from './common/http-exception.filter';
 
 const MUTATING_METHODS = new Set(['POST', 'PATCH', 'PUT', 'DELETE']);
-const FORBIDDEN_MUTATING_CONTENT_TYPES = new Set([
-  'application/x-www-form-urlencoded',
-  'multipart/form-data',
-  'text/plain',
-]);
 
 export function configureApp(app: INestApplication): void {
   const expressApp = app.getHttpAdapter().getInstance() as Express;
@@ -19,9 +15,14 @@ export function configureApp(app: INestApplication): void {
   app.use(cookieParser());
 
   const appOrigin = process.env.APP_ORIGIN ?? 'http://localhost:3040';
-  const allowedOrigins = new Set(appOrigin.split(',').map((o) => o.trim()));
+  const allowedOrigins = new Set(
+    appOrigin
+      .split(',')
+      .map((o) => o.trim())
+      .filter(Boolean)
+  );
 
-  // Guard state-changing cookie requests against cross-site and HTML form CSRF.
+  // Guard state-changing cookie requests against cross-site, same-site subdomain, and form CSRF.
   app.use((req: Request, res: Response, next: NextFunction) => {
     if (!MUTATING_METHODS.has(req.method)) {
       next();
@@ -29,8 +30,12 @@ export function configureApp(app: INestApplication): void {
     }
 
     const path = (req.originalUrl ?? req.url ?? '').split('?')[0];
-    const origin = req.headers.origin;
-    if (origin && !allowedOrigins.has(origin)) {
+
+    const rawOrigin = req.headers.origin;
+    const origin = Array.isArray(rawOrigin) ? rawOrigin[0] : rawOrigin;
+    const hasValidOrigin = origin !== undefined && allowedOrigins.has(origin.trim());
+
+    if (origin !== undefined && !hasValidOrigin) {
       res.status(403).json({
         statusCode: 403,
         message: 'Недопустимый источник запроса',
@@ -40,8 +45,24 @@ export function configureApp(app: INestApplication): void {
     }
 
     const rawSecFetchSite = req.headers['sec-fetch-site'];
-    const secFetchSite = Array.isArray(rawSecFetchSite) ? rawSecFetchSite[0] : rawSecFetchSite;
-    if (secFetchSite?.trim().toLowerCase() === 'cross-site') {
+    const secFetchSite = (Array.isArray(rawSecFetchSite) ? rawSecFetchSite[0] : rawSecFetchSite)
+      ?.trim()
+      .toLowerCase();
+    if (secFetchSite === 'cross-site' || secFetchSite === 'same-site') {
+      res.status(403).json({
+        statusCode: 403,
+        message: 'Недопустимый источник запроса',
+        path,
+      });
+      return;
+    }
+
+    const hasSessionCookie =
+      typeof req.cookies === 'object' &&
+      req.cookies !== null &&
+      Object.prototype.hasOwnProperty.call(req.cookies, SESSION_COOKIE_NAME);
+
+    if (hasSessionCookie && !hasValidOrigin && secFetchSite !== 'same-origin') {
       res.status(403).json({
         statusCode: 403,
         message: 'Недопустимый источник запроса',
@@ -52,14 +73,36 @@ export function configureApp(app: INestApplication): void {
 
     const rawContentType = req.headers['content-type'];
     const contentTypeHeader = Array.isArray(rawContentType) ? rawContentType[0] : rawContentType;
-    const mediaType = contentTypeHeader?.split(';')[0]?.trim().toLowerCase();
-    if (mediaType && FORBIDDEN_MUTATING_CONTENT_TYPES.has(mediaType)) {
-      res.status(415).json({
-        statusCode: 415,
-        message: 'Неподдерживаемый тип содержимого',
-        path,
-      });
-      return;
+    if (contentTypeHeader !== undefined) {
+      const mediaType = contentTypeHeader.split(';')[0]?.trim().toLowerCase();
+      if (mediaType !== 'application/json') {
+        res.status(415).json({
+          statusCode: 415,
+          message: 'Неподдерживаемый тип содержимого',
+          path,
+        });
+        return;
+      }
+    } else {
+      const rawContentLength = req.headers['content-length'];
+      const contentLengthHeader = Array.isArray(rawContentLength)
+        ? rawContentLength[0]
+        : rawContentLength;
+      const parsedLength =
+        contentLengthHeader !== undefined ? Number(contentLengthHeader.trim()) : 0;
+      const hasTransferEncoding = req.headers['transfer-encoding'] !== undefined;
+
+      if (
+        hasTransferEncoding ||
+        (contentLengthHeader !== undefined && (!Number.isFinite(parsedLength) || parsedLength > 0))
+      ) {
+        res.status(415).json({
+          statusCode: 415,
+          message: 'Неподдерживаемый тип содержимого',
+          path,
+        });
+        return;
+      }
     }
 
     next();

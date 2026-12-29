@@ -64,6 +64,13 @@ function compareCodePoint(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
+function assertSafeInteger(value: number, label: string): number {
+  if (!Number.isSafeInteger(value)) {
+    throw new Error(`Переполнение целого числа копеек (${label}): ${value}`);
+  }
+  return value;
+}
+
 export function splitEqual(totalKopecks: number, participantIds: string[]): ShareAllocation[] {
   if (!Number.isSafeInteger(totalKopecks) || totalKopecks <= 0) {
     throw new Error('Сумма расхода должна быть целым положительным числом копеек');
@@ -105,7 +112,7 @@ export function validateManualSplit(
       throw new Error('Доля участника не может быть отрицательной');
     }
     seen.add(share.userId);
-    sum += share.amountKopecks;
+    sum = assertSafeInteger(sum + share.amountKopecks, 'manualSum');
   }
 
   if (sum !== totalKopecks) {
@@ -120,6 +127,8 @@ export function simplifyDebts(
 ): SuggestedTransfer[] {
   const debtors: Array<{ userId: string; name: string; amount: number }> = [];
   const creditors: Array<{ userId: string; name: string; amount: number }> = [];
+  let totalDebtors = 0;
+  let totalCreditors = 0;
 
   for (const member of balances) {
     if (!Number.isSafeInteger(member.netBalanceKopecks)) {
@@ -129,18 +138,30 @@ export function simplifyDebts(
     }
 
     if (member.netBalanceKopecks < 0) {
+      const amount = assertSafeInteger(-member.netBalanceKopecks, 'debtorAmount');
+      totalDebtors = assertSafeInteger(totalDebtors + amount, 'totalDebtors');
       debtors.push({
         userId: member.userId,
         name: member.name,
-        amount: -member.netBalanceKopecks,
+        amount,
       });
     } else if (member.netBalanceKopecks > 0) {
+      totalCreditors = assertSafeInteger(
+        totalCreditors + member.netBalanceKopecks,
+        'totalCreditors'
+      );
       creditors.push({
         userId: member.userId,
         name: member.name,
         amount: member.netBalanceKopecks,
       });
     }
+  }
+
+  if (totalDebtors !== totalCreditors) {
+    throw new Error(
+      `Сумма нетто-балансов участников должна равняться нулю (долги: ${totalDebtors}, переплаты: ${totalCreditors})`
+    );
   }
 
   const sortDesc = (a: { amount: number; userId: string }, b: { amount: number; userId: string }) =>
@@ -253,8 +274,11 @@ export function calculateGroupSummary(
         );
       }
 
-      sharesSum += share.amountKopecks;
-      participant.shareKopecks += share.amountKopecks;
+      sharesSum = assertSafeInteger(sharesSum + share.amountKopecks, 'sharesSum');
+      participant.shareKopecks = assertSafeInteger(
+        participant.shareKopecks + share.amountKopecks,
+        'shareKopecks'
+      );
     }
 
     if (sharesSum !== expense.amountKopecks) {
@@ -263,14 +287,20 @@ export function calculateGroupSummary(
       );
     }
 
-    totalExpensesKopecks += expense.amountKopecks;
+    totalExpensesKopecks = assertSafeInteger(
+      totalExpensesKopecks + expense.amountKopecks,
+      'totalExpensesKopecks'
+    );
 
     const catEntry = categoryTotals.get(expense.category) ?? { totalKopecks: 0, count: 0 };
-    catEntry.totalKopecks += expense.amountKopecks;
+    catEntry.totalKopecks = assertSafeInteger(
+      catEntry.totalKopecks + expense.amountKopecks,
+      'categoryTotal'
+    );
     catEntry.count += 1;
     categoryTotals.set(expense.category, catEntry);
 
-    payer.paidKopecks += expense.amountKopecks;
+    payer.paidKopecks = assertSafeInteger(payer.paidKopecks + expense.amountKopecks, 'paidKopecks');
   }
 
   for (const settlement of settlements) {
@@ -292,15 +322,26 @@ export function calculateGroupSummary(
       );
     }
 
-    fromMember.settledOutKopecks += settlement.amountKopecks;
-    toMember.settledInKopecks += settlement.amountKopecks;
+    fromMember.settledOutKopecks = assertSafeInteger(
+      fromMember.settledOutKopecks + settlement.amountKopecks,
+      'settledOutKopecks'
+    );
+    toMember.settledInKopecks = assertSafeInteger(
+      toMember.settledInKopecks + settlement.amountKopecks,
+      'settledInKopecks'
+    );
   }
 
   const balances = Array.from(balanceMap.values())
-    .map((b) => ({
-      ...b,
-      netBalanceKopecks: b.paidKopecks - b.shareKopecks + b.settledOutKopecks - b.settledInKopecks,
-    }))
+    .map((b) => {
+      const paidMinusShare = assertSafeInteger(b.paidKopecks - b.shareKopecks, 'netByUser');
+      const withSettledOut = assertSafeInteger(paidMinusShare + b.settledOutKopecks, 'netByUser');
+      const netBalanceKopecks = assertSafeInteger(withSettledOut - b.settledInKopecks, 'netByUser');
+      return {
+        ...b,
+        netBalanceKopecks,
+      };
+    })
     .sort(
       (a, b) =>
         b.netBalanceKopecks - a.netBalanceKopecks ||

@@ -20,16 +20,31 @@ export async function hashPassword(password: string): Promise<string> {
 
 export async function verifyPassword(password: string, storedHash: string): Promise<boolean> {
   const parts = storedHash.split(':');
-  const [salt, keyHex] =
-    parts.length === 3 && parts[0] === 'scrypt32k' ? [parts[1], parts[2]] : [parts[0], parts[1]];
-  if (!salt || !keyHex) return false;
+  let salt: string;
+  let keyHex: string;
+  let isScrypt32k: boolean;
 
-  const derived =
-    parts.length === 3 && parts[0] === 'scrypt32k'
-      ? await deriveKey(password, salt)
-      : await new Promise<Buffer>((resolve, reject) => {
-          scrypt(password, salt, KEY_LEN, (err, buf) => (err ? reject(err) : resolve(buf)));
-        });
+  if (parts.length === 3 && parts[0] === 'scrypt32k') {
+    salt = parts[1];
+    keyHex = parts[2];
+    isScrypt32k = true;
+  } else if (parts.length === 2) {
+    salt = parts[0];
+    keyHex = parts[1];
+    isScrypt32k = false;
+  } else {
+    return false;
+  }
+
+  if (!salt || !keyHex || keyHex.length !== KEY_LEN * 2 || !/^[0-9a-f]+$/i.test(keyHex)) {
+    return false;
+  }
+
+  const derived = isScrypt32k
+    ? await deriveKey(password, salt)
+    : await new Promise<Buffer>((resolve, reject) => {
+        scrypt(password, salt, KEY_LEN, (err, buf) => (err ? reject(err) : resolve(buf)));
+      });
 
   const expected = Buffer.from(keyHex, 'hex');
   if (derived.length !== expected.length) return false;

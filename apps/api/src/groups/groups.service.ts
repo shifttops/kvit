@@ -25,6 +25,14 @@ function compareDesc(a: string, b: string): number {
   return a > b ? -1 : a < b ? 1 : 0;
 }
 
+function toSafeInt(value: string | number, field: string): number {
+  const parsed = typeof value === 'number' ? value : Number(value);
+  if (!Number.isSafeInteger(parsed)) {
+    throw new Error(`Invalid integer aggregate for ${field}: ${String(value)}`);
+  }
+  return parsed;
+}
+
 @Injectable()
 export class GroupsService {
   constructor(private readonly rlsContext: RlsContextService) {}
@@ -48,7 +56,7 @@ export class GroupsService {
         member_counts AS (
           SELECT
             gm.group_id,
-            COUNT(DISTINCT gm.user_id) AS member_count
+            COUNT(gm.user_id) AS member_count
           FROM group_members gm
           WHERE gm.group_id IN (SELECT group_id FROM my_memberships)
           GROUP BY gm.group_id
@@ -111,9 +119,9 @@ export class GroupsService {
         name: row.name,
         description: row.description,
         role: row.role,
-        memberCount: Number(row.member_count),
-        totalExpensesKopecks: Number(row.total_expenses_kopecks),
-        myBalanceKopecks: Number(row.my_balance_kopecks),
+        memberCount: toSafeInt(row.member_count, 'member_count'),
+        totalExpensesKopecks: toSafeInt(row.total_expenses_kopecks, 'total_expenses_kopecks'),
+        myBalanceKopecks: toSafeInt(row.my_balance_kopecks, 'my_balance_kopecks'),
         createdAt: (row.created_at instanceof Date
           ? row.created_at
           : new Date(row.created_at)
@@ -168,12 +176,11 @@ export class GroupsService {
       });
       const expenses = await manager.find(ExpenseEntity, {
         where: { groupId },
-        relations: { shares: true, paidByUser: true },
+        relations: { shares: true },
         order: { createdAt: 'DESC', id: 'DESC' },
       });
       const settlements = await manager.find(SettlementEntity, {
         where: { groupId },
-        relations: { fromUser: true, toUser: true, recordedByUser: true },
         order: { createdAt: 'DESC', id: 'DESC' },
       });
 
@@ -205,7 +212,7 @@ export class GroupsService {
           categoryLabel: CATEGORY_LABELS[e.category],
           amountKopecks: e.amountKopecks,
           paidByUserId: e.paidByUserId,
-          paidByUserName: e.paidByUser.name,
+          paidByUserName: memberNameById.get(e.paidByUserId) ?? 'Участник',
           splitMode: e.splitMode,
           expenseDate: e.expenseDate,
           createdByUserId: e.createdByUserId,
@@ -221,13 +228,13 @@ export class GroupsService {
           type: 'settlement' as const,
           id: s.id,
           fromUserId: s.fromUserId,
-          fromUserName: s.fromUser.name,
+          fromUserName: memberNameById.get(s.fromUserId) ?? 'Участник',
           toUserId: s.toUserId,
-          toUserName: s.toUser.name,
+          toUserName: memberNameById.get(s.toUserId) ?? 'Участник',
           amountKopecks: s.amountKopecks,
           note: s.note,
           recordedByUserId: s.recordedByUserId,
-          recordedByUserName: s.recordedByUser.name,
+          recordedByUserName: memberNameById.get(s.recordedByUserId) ?? 'Участник',
           canDelete: myRole === 'owner' || s.recordedByUserId === currentUserId,
           createdAt: s.createdAt.toISOString(),
         })),
@@ -278,18 +285,22 @@ export class GroupsService {
         throw new NotFoundException('Группа не найдена');
       }
 
+      const patch: Partial<Pick<GroupEntity, 'name' | 'description'>> = {};
       if (dto.name !== undefined) {
-        group.name = dto.name.trim();
+        patch.name = dto.name.trim();
       }
       if (dto.description !== undefined) {
-        group.description = dto.description.trim() || null;
+        patch.description = dto.description === null ? null : dto.description.trim() || null;
       }
 
-      const saved = await manager.save(group);
+      if (Object.keys(patch).length > 0) {
+        await manager.update(GroupEntity, { id: groupId }, patch);
+      }
+
       return {
-        id: saved.id,
-        name: saved.name,
-        description: saved.description,
+        id: group.id,
+        name: patch.name !== undefined ? patch.name : group.name,
+        description: patch.description !== undefined ? patch.description : group.description,
       };
     });
   }

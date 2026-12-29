@@ -9,6 +9,8 @@ import { CreateGroupDialog } from '~/features/create-group';
 import { useGroups } from '~/shared/api/groups';
 import { formatRub } from '~/shared/lib/money';
 import { Button } from '~/shared/ui/button';
+import { GroupsListSkeleton } from '~/shared/ui/skeleton';
+import { ErrorStateCard } from '~/shared/ui/state-card';
 
 function pluralizeMembers(count: number): string {
   const mod10 = count % 10;
@@ -19,10 +21,14 @@ function pluralizeMembers(count: number): string {
 }
 
 export const GroupsListWidget: FC = () => {
-  const { data: groups, isLoading, error } = useGroups();
+  const { data: groups, isLoading, error, refetch, isFetching } = useGroups();
   const [createOpen, setCreateOpen] = useState(false);
 
   const handleOpenCreate = () => setCreateOpen(true);
+
+  if (isLoading) {
+    return <GroupsListSkeleton />;
+  }
 
   return (
     <main className="mx-auto max-w-[960px] px-4 py-8 sm:px-6 sm:py-10">
@@ -35,19 +41,13 @@ export const GroupsListWidget: FC = () => {
         </Button>
       </div>
 
-      {isLoading ? (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          {[1, 2].map((item) => (
-            <div
-              key={item}
-              className="h-40 animate-pulse rounded-2xl border border-[#E4E4E7] bg-white p-6"
-            />
-          ))}
-        </div>
-      ) : error ? (
-        <div className="rounded-2xl border border-[#111111] bg-white p-6 text-sm text-[#111111]">
-          Не удалось загрузить список групп: {error.message}
-        </div>
+      {error ? (
+        <ErrorStateCard
+          title="Не удалось загрузить группы"
+          description={error.message || 'Сервер временно недоступен. Попробуйте ещё раз.'}
+          onRetry={() => void refetch()}
+          isRetrying={isFetching}
+        />
       ) : !groups || groups.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-2xl border border-[#E4E4E7] bg-white px-6 py-14 text-center">
           <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-[#F4F4F5] text-[#111111]">
@@ -74,10 +74,10 @@ export const GroupsListWidget: FC = () => {
               className="group flex flex-col justify-between rounded-2xl border border-[#E4E4E7] bg-white p-6 transition-colors hover:border-[#111111]"
             >
               <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <h2 className="truncate text-lg font-semibold text-[#111111]">{group.name}</h2>
+                <div className="min-w-0 flex-1">
+                  <h2 className="break-words text-lg font-semibold text-[#111111]">{group.name}</h2>
 
-                  <p className="mt-1 truncate text-sm text-[#71717A]">
+                  <p className="mt-1 break-words text-sm text-[#71717A]">
                     {pluralizeMembers(group.memberCount)}
 
                     {group.description ? ` · ${group.description}` : ''}
@@ -87,7 +87,7 @@ export const GroupsListWidget: FC = () => {
                 <ArrowRight className="mt-1 h-4 w-4 shrink-0 text-[#A1A1AA] transition-transform group-hover:translate-x-0.5 group-hover:text-[#111111]" />
               </div>
 
-              <div className="mt-6 flex items-end justify-between border-t border-[#F4F4F5] pt-4">
+              <div className="mt-6 flex items-end justify-between gap-3 border-t border-[#F4F4F5] pt-4">
                 <div>
                   <p className="text-xs text-[#71717A]">Всего расходов</p>
 

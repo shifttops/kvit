@@ -3,6 +3,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { apiFetch } from '~/shared/api/client';
+import {
+  groupDetailKey,
+  GROUPS_QUERY_KEY,
+  invitePreviewKey,
+  INVITES_QUERY_KEY,
+} from '~/shared/api/query-keys';
 
 import type {
   CreateExpensePayload,
@@ -13,14 +19,13 @@ import type {
   InvitePreviewDto,
 } from './groups.model';
 
-export const GROUPS_QUERY_KEY = ['groups'] as const;
-export const groupDetailKey = (groupId: string) => ['groups', groupId] as const;
+export { groupDetailKey, GROUPS_QUERY_KEY, invitePreviewKey, INVITES_QUERY_KEY };
 
 export function useGroups(enabled = true) {
   return useQuery({
     queryKey: GROUPS_QUERY_KEY,
-    queryFn: async () => {
-      const res = await apiFetch<{ groups: GroupListItemDto[] }>('/groups');
+    queryFn: async ({ signal }) => {
+      const res = await apiFetch<{ groups: GroupListItemDto[] }>('/groups', { signal });
       return res.groups;
     },
     enabled,
@@ -30,7 +35,8 @@ export function useGroups(enabled = true) {
 export function useGroupDetail(groupId: string, enabled = true) {
   return useQuery({
     queryKey: groupDetailKey(groupId),
-    queryFn: () => apiFetch<GroupDetailDto>(`/groups/${groupId}`),
+    queryFn: ({ signal }) =>
+      apiFetch<GroupDetailDto>(`/groups/${encodeURIComponent(groupId)}`, { signal }),
     enabled: Boolean(groupId) && enabled,
   });
 }
@@ -44,9 +50,8 @@ export function useCreateGroup() {
         method: 'POST',
         body: JSON.stringify(payload),
       }),
-    onSuccess: (_data, token) => {
+    onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: GROUPS_QUERY_KEY, exact: true });
-      void queryClient.invalidateQueries({ queryKey: ['invites', token] });
     },
   });
 }
@@ -57,7 +62,7 @@ export function useUpdateGroup(groupId: string) {
   return useMutation({
     mutationFn: (payload: CreateGroupPayload) =>
       apiFetch<{ group: { id: string; name: string; description: string | null } }>(
-        `/groups/${groupId}`,
+        `/groups/${encodeURIComponent(groupId)}`,
         {
           method: 'PATCH',
           body: JSON.stringify(payload),
@@ -65,7 +70,8 @@ export function useUpdateGroup(groupId: string) {
       ),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: groupDetailKey(groupId) });
-      void queryClient.invalidateQueries({ queryKey: GROUPS_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: GROUPS_QUERY_KEY, exact: true });
+      void queryClient.invalidateQueries({ queryKey: INVITES_QUERY_KEY });
     },
   });
 }
@@ -75,12 +81,12 @@ export function useRotateInvite(groupId: string) {
 
   return useMutation({
     mutationFn: () =>
-      apiFetch<{ inviteToken: string }>(`/groups/${groupId}/invite/rotate`, {
+      apiFetch<{ inviteToken: string }>(`/groups/${encodeURIComponent(groupId)}/invite/rotate`, {
         method: 'POST',
       }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: groupDetailKey(groupId) });
-      void queryClient.invalidateQueries({ queryKey: ['invites'] });
+      void queryClient.invalidateQueries({ queryKey: INVITES_QUERY_KEY });
     },
   });
 }
@@ -90,13 +96,13 @@ export function useAddExpense(groupId: string) {
 
   return useMutation({
     mutationFn: (payload: CreateExpensePayload) =>
-      apiFetch<{ id: string }>(`/groups/${groupId}/expenses`, {
+      apiFetch<{ id: string }>(`/groups/${encodeURIComponent(groupId)}/expenses`, {
         method: 'POST',
         body: JSON.stringify(payload),
       }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: groupDetailKey(groupId) });
-      void queryClient.invalidateQueries({ queryKey: GROUPS_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: GROUPS_QUERY_KEY, exact: true });
     },
   });
 }
@@ -106,13 +112,16 @@ export function useUpdateExpense(groupId: string) {
 
   return useMutation({
     mutationFn: ({ expenseId, payload }: { expenseId: string; payload: CreateExpensePayload }) =>
-      apiFetch<{ id: string }>(`/groups/${groupId}/expenses/${expenseId}`, {
-        method: 'PATCH',
-        body: JSON.stringify(payload),
-      }),
+      apiFetch<{ id: string }>(
+        `/groups/${encodeURIComponent(groupId)}/expenses/${encodeURIComponent(expenseId)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        }
+      ),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: groupDetailKey(groupId) });
-      void queryClient.invalidateQueries({ queryKey: GROUPS_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: GROUPS_QUERY_KEY, exact: true });
     },
   });
 }
@@ -122,12 +131,15 @@ export function useDeleteExpense(groupId: string) {
 
   return useMutation({
     mutationFn: (expenseId: string) =>
-      apiFetch<void>(`/groups/${groupId}/expenses/${expenseId}`, {
-        method: 'DELETE',
-      }),
+      apiFetch<void>(
+        `/groups/${encodeURIComponent(groupId)}/expenses/${encodeURIComponent(expenseId)}`,
+        {
+          method: 'DELETE',
+        }
+      ),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: groupDetailKey(groupId) });
-      void queryClient.invalidateQueries({ queryKey: GROUPS_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: GROUPS_QUERY_KEY, exact: true });
     },
   });
 }
@@ -137,13 +149,13 @@ export function useAddSettlement(groupId: string) {
 
   return useMutation({
     mutationFn: (payload: CreateSettlementPayload) =>
-      apiFetch<{ id: string }>(`/groups/${groupId}/settlements`, {
+      apiFetch<{ id: string }>(`/groups/${encodeURIComponent(groupId)}/settlements`, {
         method: 'POST',
         body: JSON.stringify(payload),
       }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: groupDetailKey(groupId) });
-      void queryClient.invalidateQueries({ queryKey: GROUPS_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: GROUPS_QUERY_KEY, exact: true });
     },
   });
 }
@@ -153,20 +165,24 @@ export function useDeleteSettlement(groupId: string) {
 
   return useMutation({
     mutationFn: (settlementId: string) =>
-      apiFetch<void>(`/groups/${groupId}/settlements/${settlementId}`, {
-        method: 'DELETE',
-      }),
+      apiFetch<void>(
+        `/groups/${encodeURIComponent(groupId)}/settlements/${encodeURIComponent(settlementId)}`,
+        {
+          method: 'DELETE',
+        }
+      ),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: groupDetailKey(groupId) });
-      void queryClient.invalidateQueries({ queryKey: GROUPS_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: GROUPS_QUERY_KEY, exact: true });
     },
   });
 }
 
 export function useInvitePreview(token: string) {
   return useQuery({
-    queryKey: ['invites', token],
-    queryFn: () => apiFetch<InvitePreviewDto>(`/invites/${encodeURIComponent(token)}`),
+    queryKey: invitePreviewKey(token),
+    queryFn: ({ signal }) =>
+      apiFetch<InvitePreviewDto>(`/invites/${encodeURIComponent(token)}`, { signal }),
     enabled: Boolean(token),
     retry: false,
   });
@@ -180,9 +196,10 @@ export function useJoinInvite() {
       apiFetch<{ groupId: string; joined: boolean }>(`/invites/${encodeURIComponent(token)}/join`, {
         method: 'POST',
       }),
-    onSuccess: (_data, token) => {
+    onSuccess: (data, token) => {
+      queryClient.removeQueries({ queryKey: groupDetailKey(data.groupId) });
       void queryClient.invalidateQueries({ queryKey: GROUPS_QUERY_KEY, exact: true });
-      void queryClient.invalidateQueries({ queryKey: ['invites', token] });
+      void queryClient.invalidateQueries({ queryKey: invitePreviewKey(token) });
     },
   });
 }

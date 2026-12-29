@@ -8,6 +8,7 @@ import {
   Car,
   CheckCircle2,
   Home,
+  Loader2,
   Pencil,
   Plus,
   Receipt,
@@ -27,6 +28,7 @@ import {
   CATEGORY_META,
   type ExpenseCategory,
   type ExpenseOperationDto,
+  type SettlementOperationDto,
   type SuggestedTransferDto,
   useDeleteExpense,
   useDeleteSettlement,
@@ -35,6 +37,9 @@ import {
 import { formatRub } from '~/shared/lib/money';
 import { cn } from '~/shared/lib/utils';
 import { Button } from '~/shared/ui/button';
+import { ConfirmDialog } from '~/shared/ui/confirm-dialog';
+import { GroupLedgerSkeleton } from '~/shared/ui/skeleton';
+import { ErrorStateCard, InlineErrorBanner } from '~/shared/ui/state-card';
 
 type GroupLedgerWidgetProps = {
   groupId: string;
@@ -42,6 +47,21 @@ type GroupLedgerWidgetProps = {
 };
 
 type OperationFilter = 'all' | 'expense' | 'settlement';
+
+type DeleteTarget =
+  | {
+      type: 'expense';
+      id: string;
+      title: string;
+      amountKopecks: number;
+    }
+  | {
+      type: 'settlement';
+      id: string;
+      fromUserName: string;
+      toUserName: string;
+      amountKopecks: number;
+    };
 
 const OPERATION_FILTER_OPTIONS: ReadonlyArray<{ value: OperationFilter; label: string }> = [
   { value: 'all', label: 'Все' },
@@ -75,7 +95,7 @@ function renderCategoryIcon(category: ExpenseCategory) {
 }
 
 export const GroupLedgerWidget: FC<GroupLedgerWidgetProps> = ({ groupId, currentUserId }) => {
-  const { data, isLoading, error } = useGroupDetail(groupId);
+  const { data, isLoading, error, refetch, isFetching } = useGroupDetail(groupId);
   const deleteExpense = useDeleteExpense(groupId);
   const deleteSettlement = useDeleteSettlement(groupId);
 
@@ -86,6 +106,15 @@ export const GroupLedgerWidget: FC<GroupLedgerWidgetProps> = ({ groupId, current
   const [settlementPrefill, setSettlementPrefill] = useState<SuggestedTransferDto | null>(null);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [deletingTarget, setDeletingTarget] = useState<DeleteTarget | null>(null);
+
+  const isDeleting = deleteExpense.isPending || deleteSettlement.isPending;
+  const deleteError = deleteExpense.error?.message ?? deleteSettlement.error?.message ?? null;
+
+  const handleDismissDeleteError = () => {
+    deleteExpense.reset();
+    deleteSettlement.reset();
+  };
 
   const handleAddExpenseClick = () => {
     setEditingExpense(null);
@@ -95,6 +124,51 @@ export const GroupLedgerWidget: FC<GroupLedgerWidgetProps> = ({ groupId, current
   const handleEditExpenseClick = (expense: ExpenseOperationDto) => {
     setEditingExpense(expense);
     setExpenseDialogOpen(true);
+  };
+
+  const handleRequestDeleteExpense = (expense: ExpenseOperationDto) => {
+    if (isDeleting) return;
+    handleDismissDeleteError();
+    setDeletingTarget({
+      type: 'expense',
+      id: expense.id,
+      title: expense.title,
+      amountKopecks: expense.amountKopecks,
+    });
+  };
+
+  const handleRequestDeleteSettlement = (settlement: SettlementOperationDto) => {
+    if (isDeleting) return;
+    handleDismissDeleteError();
+    setDeletingTarget({
+      type: 'settlement',
+      id: settlement.id,
+      fromUserName: settlement.fromUserName,
+      toUserName: settlement.toUserName,
+      amountKopecks: settlement.amountKopecks,
+    });
+  };
+
+  const handleConfirmDelete = () => {
+    if (!deletingTarget || isDeleting) return;
+
+    if (deletingTarget.type === 'expense') {
+      deleteExpense.mutate(deletingTarget.id, {
+        onSuccess: () => setDeletingTarget(null),
+      });
+      return;
+    }
+
+    deleteSettlement.mutate(deletingTarget.id, {
+      onSuccess: () => setDeletingTarget(null),
+    });
+  };
+
+  const handleConfirmDialogChange = (nextOpen: boolean) => {
+    if (isDeleting && !nextOpen) return;
+    if (!nextOpen) {
+      setDeletingTarget(null);
+    }
   };
 
   const handleSettleSuggested = (transfer: SuggestedTransferDto) => {
@@ -133,35 +207,20 @@ export const GroupLedgerWidget: FC<GroupLedgerWidgetProps> = ({ groupId, current
   };
 
   if (isLoading) {
-    return (
-      <main className="mx-auto max-w-[1120px] space-y-6 px-4 py-8 sm:px-6">
-        <div className="h-16 animate-pulse rounded-2xl border border-[#E4E4E7] bg-white" />
-
-        <div className="h-36 animate-pulse rounded-2xl border border-[#E4E4E7] bg-white" />
-
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <div className="h-64 animate-pulse rounded-2xl border border-[#E4E4E7] bg-white lg:col-span-7" />
-
-          <div className="h-64 animate-pulse rounded-2xl border border-[#E4E4E7] bg-white lg:col-span-5" />
-        </div>
-      </main>
-    );
+    return <GroupLedgerSkeleton />;
   }
 
   if (error || !data) {
     return (
       <main className="mx-auto max-w-[1120px] px-4 py-12 sm:px-6">
-        <div className="rounded-2xl border border-[#E4E4E7] bg-white p-8 text-center">
-          <h1 className="text-lg font-semibold text-[#111111]">Группа недоступна</h1>
-
-          <p className="mt-2 text-sm text-[#71717A]">
-            {error?.message ?? 'Возможно, вы не являетесь участником этой группы.'}
-          </p>
-
-          <Button asChild variant="outline" className="mt-5">
-            <Link href="/groups">Вернуться к группам</Link>
-          </Button>
-        </div>
+        <ErrorStateCard
+          title="Группа недоступна"
+          description={error?.message ?? 'Возможно, вы не являетесь участником этой группы.'}
+          onRetry={() => void refetch()}
+          isRetrying={isFetching}
+          backHref="/groups"
+          backLabel="Вернуться к группам"
+        />
       </main>
     );
   }
@@ -171,6 +230,15 @@ export const GroupLedgerWidget: FC<GroupLedgerWidgetProps> = ({ groupId, current
   const filteredOperations = data.operations.filter((op) =>
     filter === 'all' ? true : op.type === filter
   );
+
+  const confirmTitle =
+    deletingTarget?.type === 'settlement' ? 'Удалить перевод?' : 'Удалить расход?';
+  const confirmDescription =
+    deletingTarget?.type === 'settlement'
+      ? `Перевод ${deletingTarget.fromUserName} → ${deletingTarget.toUserName} на сумму ${formatRub(deletingTarget.amountKopecks)} будет удалён, а балансы участников пересчитаются.`
+      : deletingTarget?.type === 'expense'
+        ? `Расход «${deletingTarget.title}» на сумму ${formatRub(deletingTarget.amountKopecks)} будет удалён, а балансы участников пересчитаются.`
+        : '';
 
   return (
     <main className="mx-auto max-w-[1120px] px-4 py-6 sm:px-6 sm:py-9">
@@ -186,11 +254,13 @@ export const GroupLedgerWidget: FC<GroupLedgerWidgetProps> = ({ groupId, current
 
       {/* Group header */}
       <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-[#111111] sm:text-3xl">{data.group.name}</h1>
+        <div className="min-w-0">
+          <h1 className="break-words text-2xl font-bold text-[#111111] sm:text-3xl">
+            {data.group.name}
+          </h1>
 
           {data.group.description ? (
-            <p className="mt-1 text-sm text-[#71717A]">{data.group.description}</p>
+            <p className="mt-1 break-words text-sm text-[#71717A]">{data.group.description}</p>
           ) : null}
 
           <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -207,7 +277,7 @@ export const GroupLedgerWidget: FC<GroupLedgerWidgetProps> = ({ groupId, current
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
           <Button type="button" variant="outline" onClick={handleOpenSettings} className="bg-white">
             <Settings className="h-4 w-4" />
             Настройки
@@ -277,36 +347,47 @@ export const GroupLedgerWidget: FC<GroupLedgerWidgetProps> = ({ groupId, current
         {data.categoryBreakdown.length > 0 ? (
           <div className="mt-5 border-t border-[#F4F4F5] pt-5">
             <div className="flex h-2 w-full gap-0.5 overflow-hidden rounded-full bg-[#F4F4F5]">
-              {data.categoryBreakdown.map((item) => (
-                <div
-                  key={item.category}
-                  style={{
-                    flexGrow: Math.max(item.totalKopecks, 1),
-                    flexBasis: 0,
-                    backgroundColor: CATEGORY_META[item.category]?.shade ?? '#71717A',
-                  }}
-                  title={`${item.label}: ${formatRub(item.totalKopecks)} (${item.sharePercent}%)`}
-                />
-              ))}
+              {data.categoryBreakdown.map((item) => {
+                const roundedPercent = Math.round(item.sharePercent);
+
+                return (
+                  <div
+                    key={item.category}
+                    style={{
+                      flexGrow: Math.max(item.totalKopecks, 1),
+                      flexBasis: 0,
+                      backgroundColor: CATEGORY_META[item.category]?.shade ?? '#71717A',
+                    }}
+                    title={`${item.label}: ${formatRub(item.totalKopecks)} (${roundedPercent}%)`}
+                  />
+                );
+              })}
             </div>
 
             <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-[#71717A]">
-              {data.categoryBreakdown.map((item) => (
-                <span key={item.category} className="inline-flex items-center gap-1.5 tabular-nums">
+              {data.categoryBreakdown.map((item) => {
+                const roundedPercent = Math.round(item.sharePercent);
+
+                return (
                   <span
-                    className="h-2 w-2 rounded-full"
-                    style={{ backgroundColor: CATEGORY_META[item.category]?.shade ?? '#71717A' }}
-                  />
+                    key={item.category}
+                    className="inline-flex items-center gap-1.5 tabular-nums"
+                  >
+                    <span
+                      className="h-2 w-2 rounded-full"
+                      style={{ backgroundColor: CATEGORY_META[item.category]?.shade ?? '#71717A' }}
+                    />
 
-                  <span>{item.label}</span>
+                    <span>{item.label}</span>
 
-                  <span className="font-semibold text-[#111111]">
-                    {formatRub(item.totalKopecks)}
+                    <span className="font-semibold text-[#111111]">
+                      {formatRub(item.totalKopecks)}
+                    </span>
+
+                    <span>({roundedPercent}%)</span>
                   </span>
-
-                  <span>({Math.round(item.sharePercent)}%)</span>
-                </span>
-              ))}
+                );
+              })}
             </div>
           </div>
         ) : null}
@@ -350,12 +431,9 @@ export const GroupLedgerWidget: FC<GroupLedgerWidgetProps> = ({ groupId, current
             </div>
           </div>
 
-          {deleteExpense.error || deleteSettlement.error ? (
-            <div
-              role="alert"
-              className="mx-5 mt-3 rounded-lg border border-[#111111] bg-[#F4F4F5] px-3 py-2 text-xs text-[#111111]"
-            >
-              {(deleteExpense.error ?? deleteSettlement.error)?.message}
+          {deleteError && !deletingTarget ? (
+            <div className="px-5 pt-3">
+              <InlineErrorBanner message={deleteError} onDismiss={handleDismissDeleteError} />
             </div>
           ) : null}
 
@@ -375,7 +453,10 @@ export const GroupLedgerWidget: FC<GroupLedgerWidgetProps> = ({ groupId, current
             <ul className="divide-y divide-[#F4F4F5]">
               {filteredOperations.map((op) => {
                 if (op.type === 'settlement') {
-                  const handleDeleteSettle = () => deleteSettlement.mutate(op.id);
+                  const isThisPending =
+                    deleteSettlement.isPending &&
+                    deletingTarget?.type === 'settlement' &&
+                    deletingTarget.id === op.id;
 
                   return (
                     <li
@@ -388,31 +469,35 @@ export const GroupLedgerWidget: FC<GroupLedgerWidgetProps> = ({ groupId, current
                         </div>
 
                         <div className="min-w-0">
-                          <p className="text-sm font-semibold text-[#111111]">
+                          <p className="break-words text-sm font-semibold text-[#111111]">
                             Возврат долга · {op.fromUserName} → {op.toUserName}
                           </p>
 
-                          <p className="mt-0.5 text-xs text-[#71717A]">
+                          <p className="mt-0.5 break-words text-xs text-[#71717A]">
                             {op.note ? `${op.note} · ` : ''}
                             отметил {op.recordedByUserName}
                           </p>
                         </div>
                       </div>
 
-                      <div className="flex shrink-0 items-center gap-2">
-                        <span className="text-sm font-semibold tabular-nums text-[#111111]">
+                      <div className="flex shrink-0 items-center gap-1">
+                        <span className="mr-1 text-sm font-semibold tabular-nums text-[#111111]">
                           {formatRub(op.amountKopecks)}
                         </span>
 
                         {op.canDelete ? (
                           <button
                             type="button"
-                            onClick={handleDeleteSettle}
-                            disabled={deleteSettlement.isPending}
-                            aria-label="Удалить перевод"
-                            className="cursor-pointer rounded-md p-2 text-[#A1A1AA] hover:bg-[#F4F4F5] hover:text-[#111111] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#111111]"
+                            onClick={() => handleRequestDeleteSettlement(op)}
+                            disabled={isThisPending}
+                            aria-label={`Удалить перевод ${op.fromUserName} → ${op.toUserName}`}
+                            className="inline-flex h-9 w-9 min-h-9 min-w-9 cursor-pointer items-center justify-center rounded-md text-[#A1A1AA] transition-colors hover:bg-[#F4F4F5] hover:text-[#111111] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#111111] disabled:pointer-events-none disabled:opacity-50"
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
+                            {isThisPending ? (
+                              <Loader2 className="h-4 w-4 animate-spin text-[#111111]" />
+                            ) : (
+                              <Trash2 className="h-4 w-4" />
+                            )}
                           </button>
                         ) : null}
                       </div>
@@ -427,8 +512,10 @@ export const GroupLedgerWidget: FC<GroupLedgerWidgetProps> = ({ groupId, current
                         .map((s) => `${s.userName} ${formatRub(s.amountKopecks)}`)
                         .join(', ')}`;
 
-                const handleEdit = () => handleEditExpenseClick(op);
-                const handleDelete = () => deleteExpense.mutate(op.id);
+                const isThisPending =
+                  deleteExpense.isPending &&
+                  deletingTarget?.type === 'expense' &&
+                  deletingTarget.id === op.id;
 
                 return (
                   <li
@@ -441,19 +528,21 @@ export const GroupLedgerWidget: FC<GroupLedgerWidgetProps> = ({ groupId, current
                       </div>
 
                       <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-semibold text-[#111111]">{op.title}</span>
+                        <div className="flex min-w-0 flex-wrap items-center gap-2">
+                          <span className="min-w-0 break-words text-sm font-semibold text-[#111111]">
+                            {op.title}
+                          </span>
 
                           <CategoryBadge category={op.category} />
                         </div>
 
-                        <p className="mt-0.5 text-xs leading-relaxed text-[#71717A]">
+                        <p className="mt-0.5 break-words text-xs leading-relaxed text-[#71717A]">
                           {op.paidByUserName} заплатил · {splitDetails}
                         </p>
                       </div>
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-1">
+                    <div className="flex shrink-0 items-center gap-0.5">
                       <span className="mr-1 text-sm font-semibold tabular-nums text-[#111111]">
                         {formatRub(op.amountKopecks)}
                       </span>
@@ -462,21 +551,26 @@ export const GroupLedgerWidget: FC<GroupLedgerWidgetProps> = ({ groupId, current
                         <>
                           <button
                             type="button"
-                            onClick={handleEdit}
+                            onClick={() => handleEditExpenseClick(op)}
+                            disabled={isThisPending}
                             aria-label={`Редактировать «${op.title}»`}
-                            className="cursor-pointer rounded-md p-2 text-[#A1A1AA] hover:bg-[#F4F4F5] hover:text-[#111111] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#111111]"
+                            className="inline-flex h-9 w-9 min-h-9 min-w-9 cursor-pointer items-center justify-center rounded-md text-[#A1A1AA] transition-colors hover:bg-[#F4F4F5] hover:text-[#111111] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#111111] disabled:pointer-events-none disabled:opacity-50"
                           >
-                            <Pencil className="h-3.5 w-3.5" />
+                            <Pencil className="h-4 w-4" />
                           </button>
 
                           <button
                             type="button"
-                            onClick={handleDelete}
-                            disabled={deleteExpense.isPending}
+                            onClick={() => handleRequestDeleteExpense(op)}
+                            disabled={isThisPending}
                             aria-label={`Удалить «${op.title}»`}
-                            className="cursor-pointer rounded-md p-2 text-[#A1A1AA] hover:bg-[#F4F4F5] hover:text-[#111111] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#111111]"
+                            className="inline-flex h-9 w-9 min-h-9 min-w-9 cursor-pointer items-center justify-center rounded-md text-[#A1A1AA] transition-colors hover:bg-[#F4F4F5] hover:text-[#111111] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#111111] disabled:pointer-events-none disabled:opacity-50"
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
+                            {isThisPending ? (
+                              <Loader2 className="h-4 w-4 animate-spin text-[#111111]" />
+                            ) : (
+                              <Trash2 className="h-4 w-4" />
+                            )}
                           </button>
                         </>
                       ) : null}
@@ -498,7 +592,7 @@ export const GroupLedgerWidget: FC<GroupLedgerWidgetProps> = ({ groupId, current
                 <button
                   type="button"
                   onClick={handleSettleManual}
-                  className="text-xs font-medium text-[#71717A] underline-offset-4 hover:text-[#111111] hover:underline cursor-pointer"
+                  className="cursor-pointer text-xs font-medium text-[#71717A] underline-offset-4 hover:text-[#111111] hover:underline"
                 >
                   Записать вручную
                 </button>
@@ -523,8 +617,8 @@ export const GroupLedgerWidget: FC<GroupLedgerWidgetProps> = ({ groupId, current
                       key={`${transfer.fromUserId}-${transfer.toUserId}`}
                       className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E4E4E7] bg-[#FAFAFA] p-4"
                     >
-                      <div>
-                        <p className="text-sm font-medium text-[#111111]">
+                      <div className="min-w-0">
+                        <p className="break-words text-sm font-medium text-[#111111]">
                           {transfer.fromUserName} → {transfer.toUserName}
                         </p>
 
@@ -637,6 +731,18 @@ export const GroupLedgerWidget: FC<GroupLedgerWidgetProps> = ({ groupId, current
         initialDescription={data.group.description}
         inviteToken={data.group.inviteToken}
         myRole={data.group.myRole}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deletingTarget)}
+        onOpenChange={handleConfirmDialogChange}
+        title={confirmTitle}
+        description={confirmDescription}
+        confirmLabel="Удалить"
+        cancelLabel="Отмена"
+        isPending={isDeleting}
+        error={deleteError}
+        onConfirm={handleConfirmDelete}
       />
     </main>
   );

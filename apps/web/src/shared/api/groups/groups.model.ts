@@ -129,7 +129,6 @@ export type GroupDetailDto = {
 };
 
 export type InvitePreviewDto = {
-  groupId: string;
   name: string;
   description: string | null;
   memberCount: number;

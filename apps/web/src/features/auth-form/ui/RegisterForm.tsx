@@ -3,9 +3,8 @@
 import { type FC, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Eye, EyeOff } from 'lucide-react';
+import { Eye, EyeOff, Loader2 } from 'lucide-react';
 import { z } from 'zod';
 
 import { useRegister } from '~/shared/api/auth';
@@ -14,11 +13,12 @@ import { BrandMark } from '~/shared/ui/BrandMark';
 import { Button } from '~/shared/ui/button';
 import { Input } from '~/shared/ui/input';
 import { Label } from '~/shared/ui/label';
+import { InlineErrorBanner } from '~/shared/ui/state-card';
 
 const registerSchema = z.object({
   name: z.string().trim().min(2, 'Минимум 2 символа').max(60, 'Не длиннее 60 символов'),
-  email: z.string().email('Укажите корректный email'),
-  password: z.string().min(8, 'Минимум 8 символов').max(128),
+  email: z.string().trim().email('Укажите корректный email'),
+  password: z.string().min(8, 'Минимум 8 символов').max(128, 'Не длиннее 128 символов'),
 });
 
 type RegisterFormValues = z.infer<typeof registerSchema>;
@@ -28,7 +28,6 @@ type RegisterFormProps = {
 };
 
 export const RegisterForm: FC<RegisterFormProps> = ({ nextUrl }) => {
-  const router = useRouter();
   const registerMutation = useRegister();
   const [showPassword, setShowPassword] = useState(false);
 
@@ -38,6 +37,7 @@ export const RegisterForm: FC<RegisterFormProps> = ({ nextUrl }) => {
     formState: { errors },
   } = useForm<RegisterFormValues>({
     resolver: zodResolver(registerSchema),
+    defaultValues: { name: '', email: '', password: '' },
   });
 
   const targetAfterAuth = sanitizeNextUrl(nextUrl);
@@ -45,11 +45,8 @@ export const RegisterForm: FC<RegisterFormProps> = ({ nextUrl }) => {
     targetAfterAuth !== '/groups' ? `/login?next=${encodeURIComponent(targetAfterAuth)}` : '/login';
 
   const handleFormSubmit = (values: RegisterFormValues) => {
-    registerMutation.mutate(values, {
-      onSuccess: () => {
-        router.push(targetAfterAuth);
-      },
-    });
+    if (registerMutation.isPending) return;
+    registerMutation.mutate(values);
   };
 
   const handleTogglePassword = () => setShowPassword((prev) => !prev);
@@ -69,7 +66,7 @@ export const RegisterForm: FC<RegisterFormProps> = ({ nextUrl }) => {
           </p>
         </div>
 
-        <form onSubmit={handleSubmit(handleFormSubmit)} className="space-y-4">
+        <form noValidate onSubmit={handleSubmit(handleFormSubmit)} className="space-y-4">
           <div className="space-y-1.5">
             <Label htmlFor="reg-name">Имя</Label>
 
@@ -83,7 +80,7 @@ export const RegisterForm: FC<RegisterFormProps> = ({ nextUrl }) => {
             />
 
             {errors.name ? (
-              <p id="reg-name-error" className="text-xs text-[#111111]">
+              <p id="reg-name-error" role="alert" className="text-xs text-[#111111]">
                 {errors.name.message}
               </p>
             ) : null}
@@ -103,7 +100,7 @@ export const RegisterForm: FC<RegisterFormProps> = ({ nextUrl }) => {
             />
 
             {errors.email ? (
-              <p id="reg-email-error" className="text-xs text-[#111111]">
+              <p id="reg-email-error" role="alert" className="text-xs text-[#111111]">
                 {errors.email.message}
               </p>
             ) : null}
@@ -128,7 +125,7 @@ export const RegisterForm: FC<RegisterFormProps> = ({ nextUrl }) => {
                 type="button"
                 onClick={handleTogglePassword}
                 aria-label={showPassword ? 'Скрыть пароль' : 'Показать пароль'}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer rounded p-1 text-[#71717A] hover:text-[#111111] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#111111]"
+                className="absolute top-1/2 right-2.5 -translate-y-1/2 cursor-pointer rounded p-1 text-[#71717A] hover:text-[#111111] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#111111]"
               >
                 {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
@@ -136,6 +133,7 @@ export const RegisterForm: FC<RegisterFormProps> = ({ nextUrl }) => {
 
             <p
               id="reg-password-hint"
+              role={errors.password ? 'alert' : undefined}
               className={errors.password ? 'text-xs text-[#111111]' : 'text-xs text-[#71717A]'}
             >
               {errors.password ? errors.password.message : 'Минимум 8 символов'}
@@ -143,15 +141,14 @@ export const RegisterForm: FC<RegisterFormProps> = ({ nextUrl }) => {
           </div>
 
           {registerMutation.error ? (
-            <div
-              role="alert"
-              className="rounded-lg border border-[#111111] bg-[#F4F4F5] px-3 py-2 text-xs text-[#111111]"
-            >
-              {registerMutation.error.message}
-            </div>
+            <InlineErrorBanner
+              message={registerMutation.error.message}
+              onDismiss={() => registerMutation.reset()}
+            />
           ) : null}
 
           <Button type="submit" className="w-full" disabled={registerMutation.isPending}>
+            {registerMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
             {registerMutation.isPending ? 'Создаём аккаунт...' : 'Зарегистрироваться'}
           </Button>
         </form>

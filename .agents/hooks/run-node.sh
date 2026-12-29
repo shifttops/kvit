@@ -39,5 +39,7 @@ if node_bin=$(find_node); then
   exec "$node_bin" "$@"
 fi
 cat >/dev/null # drain stdin
-echo '{"decision":"deny","reason":"Blocked: run-node.sh found no Node.js to run the guard hook, so it fails closed. Install Node or put it on PATH."}'
-exit 0
+msg="Blocked: run-node.sh found no Node.js to run the guard hook, so it fails closed. Install Node or put it on PATH."
+echo "{\"decision\":\"deny\",\"reason\":\"$msg\"}"
+echo "$msg" >&2
+exit 2

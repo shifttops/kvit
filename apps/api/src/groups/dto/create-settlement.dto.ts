@@ -1,4 +1,5 @@
-import { IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
+import { Transform } from 'class-transformer';
+import { IsInt, IsString, IsUUID, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 
 export class CreateSettlementDto {
   @IsUUID('4', { message: 'Укажите корректного отправителя' })
@@ -12,8 +13,9 @@ export class CreateSettlementDto {
   @Max(1_000_000_000, { message: 'Сумма превышает допустимый лимит' })
   amountKopecks: number;
 
-  @IsOptional()
+  @ValidateIf((_obj: unknown, value: unknown) => value !== undefined && value !== null)
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @MaxLength(200)
-  note?: string;
+  note?: string | null;
 }

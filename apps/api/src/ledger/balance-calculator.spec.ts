@@ -358,4 +358,20 @@ describe('Kvit balance calculator', () => {
     const summary = calculateGroupSummary(sameNameMembers, [], []);
     expect(summary.balances.map((b) => b.userId)).toEqual(['u-1', 'u-2']);
   });
+
+  it('throws when simplifyDebts receives non-zero-sum net balances', () => {
+    expect(() =>
+      simplifyDebts([
+        { userId: 'u-1', name: 'Аня', netBalanceKopecks: -50_000 },
+        { userId: 'u-2', name: 'Боря', netBalanceKopecks: 40_000 },
+      ])
+    ).toThrow('Сумма нетто-балансов участников должна равняться нулю');
+
+    expect(() =>
+      simplifyDebts([
+        { userId: 'u-1', name: 'Аня', netBalanceKopecks: -10_000 },
+        { userId: 'u-2', name: 'Боря', netBalanceKopecks: 25_000 },
+      ])
+    ).toThrow('Сумма нетто-балансов участников должна равняться нулю');
+  });
 });
