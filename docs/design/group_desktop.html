@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+
+<html lang="ru"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Kvit — Поездка в Минск</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Manrope:wght@600;700;800&amp;family=Public+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "primary": "#111111",
+            "background-light": "#f7f7f7",
+            "background-dark": "#191919",
+          },
+          fontFamily: {
+            "display": ["Public Sans"]
+          },
+          borderRadius: {"DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px"},
+        },
+      },
+    }
+  </script>
+<style>
+    body {
+      font-family: 'Inter', 'Public Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+    h1, h2, h3, .font-headline {
+      font-family: 'Manrope', 'Public Sans', sans-serif;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+  </style>
+</head>
+<body class="bg-background-light text-primary min-h-screen flex flex-col">
+<!-- Top Navigation Bar -->
+<header class="bg-white w-full sticky top-0 z-30 shadow-sm">
+<div class="flex justify-between items-center w-full max-w-7xl mx-auto px-8 h-16">
+<div class="flex items-center gap-10">
+<a class="text-xl font-headline font-bold tracking-tight text-primary" href="#">Kvit</a>
+<nav class="hidden md:flex items-center gap-6">
+<a class="text-sm text-primary font-medium border-b-2 border-primary pb-1" href="#">Группы</a>
+</nav>
+</div>
+<div class="flex items-center gap-4">
+<div class="flex items-center gap-2.5">
+<div class="w-7 h-7 rounded-full bg-zinc-100 border border-zinc-200 flex items-center justify-center text-xs font-medium text-primary">
+            С
+          </div>
+<span class="text-sm font-medium text-primary">Саша</span>
+</div>
+<div class="h-4 w-px bg-zinc-200"></div>
+<button class="inline-flex items-center gap-1.5 text-sm text-zinc-500 hover:text-primary px-2 py-1.5 rounded-lg hover:bg-zinc-100 transition-colors duration-150 active:opacity-80" title="Выйти" type="button">
+<span class="material-symbols-outlined text-[18px]" data-icon="logout">logout</span>
+<span class="hidden sm:inline">Выйти</span>
+</button>
+</div>
+</div>
+</header>
+<!-- Main Content -->
+<main class="flex-1 w-full max-w-6xl mx-auto px-6 sm:px-8 py-10">
+<!-- Group Header -->
+<section class="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-8">
+<div>
+<div class="flex items-center gap-3 mb-3">
+<h1 class="text-3xl font-headline font-bold tracking-tight text-primary">Поездка в Минск</h1>
+</div>
+<div class="flex flex-wrap items-center gap-2">
+<span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-white border border-zinc-200 text-zinc-700">Саша</span>
+<span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-white border border-zinc-200 text-zinc-700">Петя</span>
+<span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-white border border-zinc-200 text-zinc-700">Дима</span>
+</div>
+</div>
+<div class="flex items-center gap-3">
+<button class="px-4 py-2.5 rounded-lg border border-zinc-200 bg-white text-sm font-medium text-primary hover:bg-zinc-50 transition-colors duration-150 active:opacity-80" type="button">
+          Пригласить
+        </button>
+<button class="px-4 py-2.5 rounded-lg bg-primary text-white text-sm font-medium hover:bg-zinc-800 transition-colors duration-150 active:opacity-80" type="button">
+          Добавить расход
+        </button>
+</div>
+</section>
+<!-- Summary Card -->
+<section class="bg-white border border-zinc-200 rounded-xl p-6 sm:p-7 mb-8">
+<div class="grid grid-cols-1 sm:grid-cols-3 gap-6 pb-6 border-b border-zinc-200">
+<div>
+<p class="text-xs font-medium text-zinc-500 mb-1.5">Всего потрачено</p>
+<p class="text-2xl sm:text-3xl font-headline font-bold tracking-tight text-primary tabular-nums">13 500 ₽</p>
+</div>
+<div>
+<p class="text-xs font-medium text-zinc-500 mb-1.5">Ваш баланс</p>
+<div class="flex items-baseline gap-2.5">
+<p class="text-2xl sm:text-3xl font-headline font-bold tracking-tight text-primary tabular-nums">0 ₽</p>
+<span class="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-zinc-100 text-zinc-700">В расчёте</span>
+</div>
+</div>
+<div>
+<p class="text-xs font-medium text-zinc-500 mb-1.5">Осталось переводов</p>
+<p class="text-2xl sm:text-3xl font-headline font-bold tracking-tight text-primary tabular-nums">1 перевод</p>
+</div>
+</div>
+<!-- Segmented Breakdown Bar -->
+<div class="pt-6">
+<div class="h-2 w-full rounded-full bg-zinc-100 overflow-hidden flex gap-0.5 mb-4">
+<div class="h-full bg-primary" style="width: 44.44%"></div>
+<div class="h-full bg-zinc-600" style="width: 44.44%"></div>
+<div class="h-full bg-zinc-400" style="width: 11.12%"></div>
+</div>
+<div class="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-zinc-600 tabular-nums">
+<div class="flex items-center gap-2">
+<span class="w-2 h-2 rounded-full bg-primary"></span>
+<span>Еда и напитки · <strong class="font-medium text-primary">6 000 ₽</strong> (44%)</span>
+</div>
+<div class="flex items-center gap-2">
+<span class="w-2 h-2 rounded-full bg-zinc-600"></span>
+<span>Билеты · <strong class="font-medium text-primary">6 000 ₽</strong> (44%)</span>
+</div>
+<div class="flex items-center gap-2">
+<span class="w-2 h-2 rounded-full bg-zinc-400"></span>
+<span>Транспорт · <strong class="font-medium text-primary">1 500 ₽</strong> (11%)</span>
+</div>
+</div>
+</div>
+</section>
+<!-- Asymmetric Two-Column Layout (7fr / 5fr) -->
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+<!-- Left Column: История операций (7 cols) -->
+<section class="lg:col-span-7 bg-white border border-zinc-200 rounded-xl overflow-hidden">
+<div class="px-6 py-5 border-b border-zinc-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+<h2 class="text-base font-headline font-bold text-primary">История операций</h2>
+<!-- Monochrome Segmented Tabs -->
+<div class="inline-flex p-1 rounded-lg bg-zinc-100 border border-zinc-200/60 self-start sm:self-auto" role="tablist">
+<button class="tab-btn px-3 py-1 rounded-md text-xs font-medium bg-white text-primary shadow-sm transition-all duration-150" data-tab="all" type="button">
+              Все
+            </button>
+<button class="tab-btn px-3 py-1 rounded-md text-xs font-medium text-zinc-500 hover:text-primary transition-all duration-150" data-tab="expenses" type="button">
+              Расходы
+            </button>
+<button class="tab-btn px-3 py-1 rounded-md text-xs font-medium text-zinc-500 hover:text-primary transition-all duration-150" data-tab="transfers" type="button">
+              Переводы
+            </button>
+</div>
+</div>
+<div class="divide-y divide-zinc-200" id="ledger-list">
+<!-- Row 1 -->
+<div class="ledger-row px-6 py-4 flex items-center justify-between gap-4 hover:bg-zinc-50/70 transition-colors duration-150" data-type="expense">
+<div class="min-w-0">
+<div class="flex items-center gap-2.5 mb-1">
+<span class="text-sm font-semibold text-primary truncate">Ужин</span>
+<span class="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-zinc-100 text-zinc-700">Еда</span>
+</div>
+<p class="text-xs text-zinc-500 truncate">Саша заплатил · поровну: Саша, Дима</p>
+</div>
+<div class="text-right shrink-0">
+<span class="text-sm font-semibold text-primary tabular-nums">6 000 ₽</span>
+</div>
+</div>
+<!-- Row 2 -->
+<div class="ledger-row px-6 py-4 flex items-center justify-between gap-4 hover:bg-zinc-50/70 transition-colors duration-150" data-type="expense">
+<div class="min-w-0">
+<div class="flex items-center gap-2.5 mb-1">
+<span class="text-sm font-semibold text-primary truncate">Билеты</span>
+<span class="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-zinc-100 text-zinc-700">Билеты</span>
+</div>
+<p class="text-xs text-zinc-500 truncate">Петя заплатил · поровну: Петя, Саша</p>
+</div>
+<div class="text-right shrink-0">
+<span class="text-sm font-semibold text-primary tabular-nums">6 000 ₽</span>
+</div>
+</div>
+<!-- Row 3 -->
+<div class="ledger-row px-6 py-4 flex items-center justify-between gap-4 hover:bg-zinc-50/70 transition-colors duration-150" data-type="expense">
+<div class="min-w-0">
+<div class="flex items-center gap-2.5 mb-1">
+<span class="text-sm font-semibold text-primary truncate">Такси</span>
+<span class="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-zinc-100 text-zinc-700">Транспорт</span>
+</div>
+<p class="text-xs text-zinc-500 truncate">Дима заплатил · вручную: Дима 500 ₽, Петя 1 000 ₽</p>
+</div>
+<div class="text-right shrink-0">
+<span class="text-sm font-semibold text-primary tabular-nums">1 500 ₽</span>
+</div>
+</div>
+<!-- Empty state for Переводы tab -->
+<div class="hidden px-6 py-12 text-center" id="transfers-empty">
+<p class="text-sm text-zinc-500">Зафиксированных переводов пока нет</p>
+</div>
+</div>
+</section>
+<!-- Right Column: Stacked Cards (5 cols) -->
+<div class="lg:col-span-5 flex flex-col gap-6">
+<!-- Top Card: Кому перевести -->
+<section class="bg-white border border-zinc-200 rounded-xl p-6">
+<h2 class="text-base font-headline font-bold text-primary mb-4">Кому перевести</h2>
+<div class="flex items-center justify-between gap-4 p-4 rounded-lg bg-zinc-50 border border-zinc-200/80" id="settlement-row">
+<div>
+<p class="text-sm font-medium text-primary">Дима → Пете</p>
+<p class="text-lg font-headline font-bold text-primary tabular-nums mt-0.5">2 000 ₽</p>
+</div>
+<button class="px-3.5 py-2 rounded-lg border border-zinc-200 bg-white text-xs font-medium text-primary hover:bg-zinc-100 transition-colors duration-150 active:opacity-80 shrink-0" id="mark-transfer-btn" type="button">
+              Отметить перевод
+            </button>
+</div>
+</section>
+<!-- Bottom Card: Балансы участников -->
+<section class="bg-white border border-zinc-200 rounded-xl overflow-hidden">
+<div class="px-6 py-5 border-b border-zinc-200">
+<h2 class="text-base font-headline font-bold text-primary">Балансы участников</h2>
+</div>
+<div class="divide-y divide-zinc-200">
+<!-- Саша -->
+<div class="px-6 py-4 flex items-center justify-between gap-4">
+<div>
+<p class="text-sm font-semibold text-primary">Саша</p>
+<p class="text-xs text-zinc-500 tabular-nums mt-0.5">оплатил 6 000 ₽ · доля 6 000 ₽</p>
+</div>
+<span class="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold bg-zinc-100 text-zinc-700 tabular-nums">
+                0 ₽
+              </span>
+</div>
+<!-- Петя -->
+<div class="px-6 py-4 flex items-center justify-between gap-4">
+<div>
+<p class="text-sm font-semibold text-primary">Петя</p>
+<p class="text-xs text-zinc-500 tabular-nums mt-0.5">оплатил 6 000 ₽ · доля 4 000 ₽</p>
+</div>
+<span class="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold bg-zinc-900 text-white tabular-nums">
+                +2 000 ₽
+              </span>
+</div>
+<!-- Дима -->
+<div class="px-6 py-4 flex items-center justify-between gap-4">
+<div>
+<p class="text-sm font-semibold text-primary">Дима</p>
+<p class="text-xs text-zinc-500 tabular-nums mt-0.5">оплатил 1 500 ₽ · доля 3 500 ₽</p>
+</div>
+<span class="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold bg-zinc-100 text-zinc-700 border border-zinc-200 tabular-nums">
+                −2 000 ₽
+              </span>
+</div>
+</div>
+</section>
+</div>
+</div>
+</main>
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+      const tabButtons = document.querySelectorAll('.tab-btn');
+      const ledgerRows = document.querySelectorAll('.ledger-row');
+      const transfersEmpty = document.getElementById('transfers-empty');
+
+      tabButtons.forEach(btn => {
+        btn.addEventListener('click', () => {
+          tabButtons.forEach(b => {
+            b.classList.remove('bg-white', 'text-primary', 'shadow-sm');
+            b.classList.add('text-zinc-500');
+          });
+          btn.classList.add('bg-white', 'text-primary', 'shadow-sm');
+          btn.classList.remove('text-zinc-500');
+
+          const tab = btn.dataset.tab;
+          if (tab === 'transfers') {
+            ledgerRows.forEach(r => r.classList.add('hidden'));
+            transfersEmpty.classList.remove('hidden');
+          } else {
+            ledgerRows.forEach(r => r.classList.remove('hidden'));
+            transfersEmpty.classList.add('hidden');
+          }
+        });
+      });
+
+      const markBtn = document.getElementById('mark-transfer-btn');
+      if (markBtn) {
+        markBtn.addEventListener('click', () => {
+          markBtn.textContent = 'Перевод отмечен';
+          markBtn.classList.remove('bg-white', 'text-primary', 'border-zinc-200');
+          markBtn.classList.add('bg-primary', 'text-white', 'border-primary');
+          markBtn.disabled = true;
+        });
+      }
+    });
+  </script>
+</body></html>

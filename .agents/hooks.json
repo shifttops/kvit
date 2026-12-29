@@ -1,0 +1,14 @@
+{
+  "kvit-guards": {
+    "PreToolUse": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "command": "sh hooks/run-node.sh hooks/guard-secrets-and-money.mjs"
+          }
+        ]
+      }
+    ]
+  }
+}

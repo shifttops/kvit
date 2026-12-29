@@ -1,0 +1,116 @@
+name: kvit
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: kvit-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-kvit}
+    volumes:
+      - kvit_prod_pg:/var/lib/postgresql/data
+    networks:
+      - internal
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB:-kvit}']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    logging: &logging
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
+
+  api:
+    container_name: kvit-api
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      API_PORT: 3140
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-kvit}
+      APP_ORIGIN: https://${SITE_HOST:?set SITE_HOST}
+      COOKIE_SECURE: 'true'
+      ENABLE_DEMO_LOGIN: ${ENABLE_DEMO_LOGIN:-true}
+      SEED_DEMO: ${SEED_DEMO:-true}
+      SESSION_TTL_DAYS: ${SESSION_TTL_DAYS:-14}
+    networks:
+      - internal
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:3140/api/v1/health || exit 1']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    logging: *logging
+
+  web:
+    container_name: kvit-web
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        NEXT_PUBLIC_APP_URL: https://${SITE_HOST}
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 3040
+      HOSTNAME: 0.0.0.0
+      API_INTERNAL_URL: http://api:3140
+      NEXT_PUBLIC_APP_URL: https://${SITE_HOST}
+    networks:
+      - internal
+    logging: *logging
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: kvit-nginx
+    restart: unless-stopped
+    depends_on:
+      - api
+      - web
+    ports:
+      - '127.0.0.1:${LOOPBACK_PORT:-4270}:80'
+    environment:
+      API_HOST: kvit-api
+      WEB_HOST: kvit-web
+    volumes:
+      - ./nginx/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+    networks:
+      - internal
+      - web
+    labels:
+      - 'traefik.enable=true'
+      - 'traefik.docker.network=${TRAEFIK_NETWORK:-web}'
+      - 'traefik.http.services.kvit.loadbalancer.server.port=80'
+      - 'traefik.http.routers.kvit.rule=Host(`${SITE_HOST}`)'
+      - 'traefik.http.routers.kvit.entrypoints=websecure'
+      - 'traefik.http.routers.kvit.tls=true'
+      - 'traefik.http.routers.kvit.middlewares=kvit-hsts'
+      - 'traefik.http.middlewares.kvit-hsts.headers.stsSeconds=31536000'
+      - 'traefik.http.middlewares.kvit-hsts.headers.stsIncludeSubdomains=true'
+      - 'traefik.http.routers.kvit-insecure.rule=Host(`${SITE_HOST}`)'
+      - 'traefik.http.routers.kvit-insecure.entrypoints=web'
+      - 'traefik.http.routers.kvit-insecure.middlewares=kvit-https'
+      - 'traefik.http.middlewares.kvit-https.redirectscheme.scheme=https'
+      - 'traefik.http.middlewares.kvit-https.redirectscheme.permanent=true'
+    logging: *logging
+
+volumes:
+  kvit_prod_pg:
+
+networks:
+  internal:
+  web:
+    external: true
+    name: ${TRAEFIK_NETWORK:-web}

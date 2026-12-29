@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Read|Edit|MultiEdit|Write|Grep|Glob|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh .agents/hooks/run-node.sh .agents/hooks/guard-secrets-and-money.mjs"
+          }
+        ]
+      }
+    ]
+  }
+}
