@@ -6,20 +6,21 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { MoreThan, Repository } from 'typeorm';
+import { Repository } from 'typeorm';
 import {
   generateOpaqueToken,
   hashPassword,
   sha256Hex,
   verifyPassword,
 } from '../common/crypto.util';
-import { SessionEntity } from '../database/entities/session.entity';
 import { UserEntity } from '../database/entities/user.entity';
+import { RedisService } from '../redis/redis.service';
 import type { AuthUser } from './current-user.decorator';
 import type { LoginDto } from './dto/login.dto';
 import type { RegisterDto } from './dto/register.dto';
 
 export const SESSION_COOKIE_NAME = 'kvit_sid';
+const SESSION_KEY_PREFIX = 'kvit:sess:';
 
 @Injectable()
 export class AuthService {
@@ -28,8 +29,7 @@ export class AuthService {
   constructor(
     @InjectRepository(UserEntity)
     private readonly usersRepo: Repository<UserEntity>,
-    @InjectRepository(SessionEntity)
-    private readonly sessionsRepo: Repository<SessionEntity>,
+    private readonly redisService: RedisService,
     private readonly configService: ConfigService
   ) {
     const days = Number(this.configService.get<string>('SESSION_TTL_DAYS', '14'));
@@ -78,9 +78,10 @@ export class AuthService {
       throw err;
     }
 
-    const token = await this.createSession(saved.id);
+    const authUser: AuthUser = { id: saved.id, email: saved.email, name: saved.name };
+    const token = await this.createSession(authUser);
     return {
-      user: { id: saved.id, email: saved.email, name: saved.name },
+      user: authUser,
       token,
     };
   }
@@ -105,9 +106,10 @@ export class AuthService {
       throw new UnauthorizedException('Неверный email или пароль');
     }
 
-    const token = await this.createSession(user.id);
+    const authUser: AuthUser = { id: user.id, email: user.email, name: user.name };
+    const token = await this.createSession(authUser);
     return {
-      user: { id: user.id, email: user.email, name: user.name },
+      user: authUser,
       token,
     };
   }
@@ -124,47 +126,59 @@ export class AuthService {
     if (!user) {
       throw new UnauthorizedException('Демо-аккаунт не найден. Выполните seed:demo');
     }
-    const token = await this.createSession(user.id);
+    const authUser: AuthUser = { id: user.id, email: user.email, name: user.name };
+    const token = await this.createSession(authUser);
     return {
-      user: { id: user.id, email: user.email, name: user.name },
+      user: authUser,
       token,
     };
   }
 
   async resolveSession(rawToken: string | undefined): Promise<AuthUser | null> {
     if (!rawToken || rawToken.length < 16) return null;
-    const tokenHash = sha256Hex(rawToken);
-    const session = await this.sessionsRepo.findOne({
-      where: {
-        tokenHash,
-        expiresAt: MoreThan(new Date()),
-      },
-      relations: { user: true },
-    });
-    if (!session?.user) return null;
+    const raw = await this.redisService.get(this.sessionKey(rawToken));
+    if (!raw) return null;
 
-    return {
-      id: session.user.id,
-      email: session.user.email,
-      name: session.user.name,
-    };
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (
+        typeof parsed === 'object' &&
+        parsed !== null &&
+        'id' in parsed &&
+        'email' in parsed &&
+        'name' in parsed &&
+        typeof parsed.id === 'string' &&
+        typeof parsed.email === 'string' &&
+        typeof parsed.name === 'string'
+      ) {
+        return {
+          id: parsed.id,
+          email: parsed.email,
+          name: parsed.name,
+        };
+      }
+      return null;
+    } catch {
+      return null;
+    }
   }
 
   async revokeSession(rawToken: string | undefined): Promise<void> {
     if (!rawToken) return;
-    await this.sessionsRepo.delete({ tokenHash: sha256Hex(rawToken) });
+    await this.redisService.del(this.sessionKey(rawToken));
   }
 
-  private async createSession(userId: string): Promise<string> {
+  private sessionKey(rawToken: string): string {
+    return `${SESSION_KEY_PREFIX}${sha256Hex(rawToken)}`;
+  }
+
+  private async createSession(user: AuthUser): Promise<string> {
     const rawToken = generateOpaqueToken(32);
-    const tokenHash = sha256Hex(rawToken);
-    const expiresAt = new Date(Date.now() + this.sessionTtlMs);
-    await this.sessionsRepo.save(
-      this.sessionsRepo.create({
-        tokenHash,
-        userId,
-        expiresAt,
-      })
+    const ttlSeconds = Math.floor(this.sessionTtlMs / 1000);
+    await this.redisService.setEx(
+      this.sessionKey(rawToken),
+      ttlSeconds,
+      JSON.stringify({ id: user.id, email: user.email, name: user.name })
     );
     return rawToken;
   }

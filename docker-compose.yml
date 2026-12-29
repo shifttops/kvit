@@ -16,6 +16,18 @@ services:
       timeout: 5s
       retries: 10
 
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ['redis-server', '--maxmemory', '64mb', '--maxmemory-policy', 'volatile-lru', '--save', '']
+    ports:
+      - '127.0.0.1:6394:6379'
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   api:
     build:
       context: .
@@ -24,10 +36,16 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     environment:
       NODE_ENV: ${NODE_ENV:-production}
       API_PORT: 3140
-      DATABASE_URL: postgresql://${POSTGRES_USER:-kvit}:${POSTGRES_PASSWORD:-kvit_local_dev}@postgres:5432/${POSTGRES_DB:-kvit}
+      MIGRATION_DATABASE_URL: postgresql://${POSTGRES_USER:-kvit}:${POSTGRES_PASSWORD:-kvit_local_dev}@postgres:5432/${POSTGRES_DB:-kvit}
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD:-kvit_app_local_dev}
+      DATABASE_URL: postgresql://kvit_app:${DB_APP_PASSWORD:-kvit_app_local_dev}@postgres:5432/${POSTGRES_DB:-kvit}
+      REDIS_URL: redis://redis:6379
+      ENFORCE_RLS_ROLE: 'true'
       APP_ORIGIN: ${APP_ORIGIN:-http://localhost:8088}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       ENABLE_DEMO_LOGIN: ${ENABLE_DEMO_LOGIN:-true}

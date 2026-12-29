@@ -167,4 +167,195 @@ describe('Kvit balance calculator', () => {
       ])
     ).toThrow('Сумма долей должна точно совпадать с общей суммой расхода');
   });
+
+  it('deterministically splits 1 kopeck across 3 users as [1, 0, 0] with zero-sum balances', () => {
+    const shares = splitEqual(1, ['u-sasha', 'u-petya', 'u-dima']);
+    const shuffledShares = splitEqual(1, ['u-petya', 'u-dima', 'u-sasha']);
+
+    expect(shares).toEqual([
+      { userId: 'u-dima', amountKopecks: 1 },
+      { userId: 'u-petya', amountKopecks: 0 },
+      { userId: 'u-sasha', amountKopecks: 0 },
+    ]);
+    expect(shuffledShares).toEqual(shares);
+    expect(shares.map((s) => s.amountKopecks)).toEqual([1, 0, 0]);
+    expect(shares.reduce((acc, s) => acc + s.amountKopecks, 0)).toBe(1);
+
+    const summary = calculateGroupSummary(
+      members,
+      [
+        {
+          id: 'e-one-kopeck',
+          category: 'other',
+          amountKopecks: 1,
+          paidByUserId: 'u-sasha',
+          shares,
+        },
+      ],
+      []
+    );
+
+    const balanceSum = summary.balances.reduce((acc, b) => acc + b.netBalanceKopecks, 0);
+    expect(balanceSum).toBe(0);
+    expect(summary.transfers).toEqual([
+      {
+        fromUserId: 'u-dima',
+        fromUserName: 'Дима',
+        toUserId: 'u-sasha',
+        toUserName: 'Саша',
+        amountKopecks: 1,
+      },
+    ]);
+  });
+
+  it('throws when calculateGroupSummary receives corrupted expense shares or unknown members', () => {
+    expect(() =>
+      calculateGroupSummary(
+        members,
+        [
+          {
+            id: 'e-bad-sum',
+            category: 'food',
+            amountKopecks: 10_000,
+            paidByUserId: 'u-sasha',
+            shares: [
+              { userId: 'u-sasha', amountKopecks: 5_000 },
+              { userId: 'u-petya', amountKopecks: 4_000 },
+            ],
+          },
+        ],
+        []
+      )
+    ).toThrow(/e-bad-sum/);
+
+    expect(() =>
+      calculateGroupSummary(
+        members,
+        [
+          {
+            id: 'e-unknown-payer',
+            category: 'food',
+            amountKopecks: 10_000,
+            paidByUserId: 'u-ghost',
+            shares: [{ userId: 'u-sasha', amountKopecks: 10_000 }],
+          },
+        ],
+        []
+      )
+    ).toThrow(/u-ghost/);
+
+    expect(() =>
+      calculateGroupSummary(
+        members,
+        [
+          {
+            id: 'e-unknown-share',
+            category: 'food',
+            amountKopecks: 10_000,
+            paidByUserId: 'u-sasha',
+            shares: [{ userId: 'u-ghost', amountKopecks: 10_000 }],
+          },
+        ],
+        []
+      )
+    ).toThrow(/u-ghost/);
+
+    expect(() =>
+      calculateGroupSummary(
+        members,
+        [],
+        [
+          {
+            id: 's-unknown-from',
+            fromUserId: 'u-ghost',
+            toUserId: 'u-sasha',
+            amountKopecks: 5_000,
+          },
+        ]
+      )
+    ).toThrow(/u-ghost/);
+
+    expect(() =>
+      calculateGroupSummary(
+        members,
+        [],
+        [
+          {
+            id: 's-unknown-to',
+            fromUserId: 'u-sasha',
+            toUserId: 'u-ghost',
+            amountKopecks: 5_000,
+          },
+        ]
+      )
+    ).toThrow(/u-ghost/);
+  });
+
+  it('produces identical transfers from simplifyDebts regardless of member input order', () => {
+    const baseBalances = [
+      { userId: 'u-1', name: 'Аня', netBalanceKopecks: -50_000 },
+      { userId: 'u-2', name: 'Боря', netBalanceKopecks: -50_000 },
+      { userId: 'u-3', name: 'Вася', netBalanceKopecks: -20_000 },
+      { userId: 'u-4', name: 'Гена', netBalanceKopecks: 50_000 },
+      { userId: 'u-5', name: 'Даша', netBalanceKopecks: 70_000 },
+    ];
+
+    const expected = [
+      {
+        fromUserId: 'u-1',
+        fromUserName: 'Аня',
+        toUserId: 'u-4',
+        toUserName: 'Гена',
+        amountKopecks: 50_000,
+      },
+      {
+        fromUserId: 'u-2',
+        fromUserName: 'Боря',
+        toUserId: 'u-5',
+        toUserName: 'Даша',
+        amountKopecks: 50_000,
+      },
+      {
+        fromUserId: 'u-3',
+        fromUserName: 'Вася',
+        toUserId: 'u-5',
+        toUserName: 'Даша',
+        amountKopecks: 20_000,
+      },
+    ];
+
+    const permutations = [
+      baseBalances,
+      [...baseBalances].reverse(),
+      [baseBalances[2], baseBalances[4], baseBalances[1], baseBalances[0], baseBalances[3]],
+      [baseBalances[1], baseBalances[3], baseBalances[0], baseBalances[4], baseBalances[2]],
+      [baseBalances[4], baseBalances[1], baseBalances[2], baseBalances[3], baseBalances[0]],
+    ];
+
+    for (const input of permutations) {
+      expect(simplifyDebts(input)).toEqual(expected);
+    }
+  });
+
+  it('rejects non-safe-integer kopeck amounts and breaks balance ties by name then userId', () => {
+    const unsafeInt = Number.MAX_SAFE_INTEGER + 1;
+
+    expect(() => splitEqual(unsafeInt, ['u-sasha'])).toThrow();
+    expect(() =>
+      validateManualSplit(unsafeInt, [{ userId: 'u-sasha', amountKopecks: unsafeInt }])
+    ).toThrow();
+    expect(() =>
+      validateManualSplit(100, [{ userId: 'u-sasha', amountKopecks: unsafeInt }])
+    ).toThrow();
+    expect(() =>
+      simplifyDebts([{ userId: 'u-sasha', name: 'Саша', netBalanceKopecks: unsafeInt }])
+    ).toThrow();
+
+    const sameNameMembers = [
+      { userId: 'u-2', name: 'Саша' },
+      { userId: 'u-1', name: 'Саша' },
+    ];
+    const summary = calculateGroupSummary(sameNameMembers, [], []);
+    expect(summary.balances.map((b) => b.userId)).toEqual(['u-1', 'u-2']);
+  });
 });

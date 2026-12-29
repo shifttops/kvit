@@ -6,10 +6,13 @@ import { ExpenseEntity } from '../database/entities/expense.entity';
 import { GroupMemberEntity } from '../database/entities/group-member.entity';
 import { GroupEntity } from '../database/entities/group.entity';
 import { SettlementEntity } from '../database/entities/settlement.entity';
+import { ExpensesService } from './expenses.service';
 import { GroupMemberGuard } from './group-member.guard';
 import { GroupsController } from './groups.controller';
 import { GroupsService } from './groups.service';
 import { InvitesController } from './invites.controller';
+import { InvitesService } from './invites.service';
+import { SettlementsService } from './settlements.service';
 
 @Module({
   imports: [
@@ -23,6 +26,6 @@ import { InvitesController } from './invites.controller';
     ]),
   ],
   controllers: [GroupsController, InvitesController],
-  providers: [GroupsService, GroupMemberGuard],
+  providers: [GroupsService, ExpensesService, SettlementsService, InvitesService, GroupMemberGuard],
 })
 export class GroupsModule {}

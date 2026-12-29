@@ -24,8 +24,13 @@ export class AuthController {
 
   @Post('register')
   @Throttle({ default: { limit: 15, ttl: 60_000 } })
-  async register(@Body() dto: RegisterDto, @Res({ passthrough: true }) res: Response) {
+  async register(
+    @Body() dto: RegisterDto,
+    @Req() req: AuthenticatedRequest,
+    @Res({ passthrough: true }) res: Response
+  ) {
     const { user, token } = await this.authService.register(dto);
+    await this.revokePreviousSession(req);
     this.setSessionCookie(res, token);
     return { user };
   }
@@ -33,8 +38,13 @@ export class AuthController {
   @Post('login')
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
-  async login(@Body() dto: LoginDto, @Res({ passthrough: true }) res: Response) {
+  async login(
+    @Body() dto: LoginDto,
+    @Req() req: AuthenticatedRequest,
+    @Res({ passthrough: true }) res: Response
+  ) {
     const { user, token } = await this.authService.login(dto);
+    await this.revokePreviousSession(req);
     this.setSessionCookie(res, token);
     return { user };
   }
@@ -42,8 +52,13 @@ export class AuthController {
   @Post('demo')
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: 30, ttl: 60_000 } })
-  async loginDemo(@Body() dto: DemoLoginDto, @Res({ passthrough: true }) res: Response) {
+  async loginDemo(
+    @Body() dto: DemoLoginDto,
+    @Req() req: AuthenticatedRequest,
+    @Res({ passthrough: true }) res: Response
+  ) {
     const { user, token } = await this.authService.loginDemo(dto.persona ?? 'sasha');
+    await this.revokePreviousSession(req);
     this.setSessionCookie(res, token);
     return { user };
   }
@@ -65,6 +80,13 @@ export class AuthController {
   @UseGuards(AuthGuard)
   me(@CurrentUser() user: AuthUser) {
     return { user };
+  }
+
+  private async revokePreviousSession(req: AuthenticatedRequest): Promise<void> {
+    const previousToken = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
+    if (previousToken) {
+      await this.authService.revokeSession(previousToken);
+    }
   }
 
   private setSessionCookie(res: Response, token: string): void {

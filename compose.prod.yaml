@@ -24,6 +24,20 @@ services:
         max-size: '10m'
         max-file: '3'
 
+  redis:
+    image: redis:7-alpine
+    container_name: kvit-redis
+    restart: unless-stopped
+    command: ['redis-server', '--maxmemory', '64mb', '--maxmemory-policy', 'volatile-lru', '--save', '']
+    networks:
+      - internal
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    logging: *logging
+
   api:
     container_name: kvit-api
     build:
@@ -33,10 +47,16 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     environment:
       NODE_ENV: production
       API_PORT: 3140
-      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-kvit}
+      MIGRATION_DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-kvit}
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD:?set DB_APP_PASSWORD}
+      DATABASE_URL: postgresql://kvit_app:${DB_APP_PASSWORD:?set DB_APP_PASSWORD}@postgres:5432/${POSTGRES_DB:-kvit}
+      REDIS_URL: redis://redis:6379
+      ENFORCE_RLS_ROLE: 'true'
       APP_ORIGIN: https://${SITE_HOST:?set SITE_HOST}
       COOKIE_SECURE: 'true'
       ENABLE_DEMO_LOGIN: ${ENABLE_DEMO_LOGIN:-true}

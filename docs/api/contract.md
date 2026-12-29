@@ -1,41 +1,63 @@
 # Kvit — REST API Contract (`/api/v1`)
 
-Authoritative backend-to-frontend contract. All monetary amounts are **integer kopecks** (`amountKopecks`, `100 = 1 ₽`). Dates are ISO-8601 UTC strings.
+Authoritative backend-to-frontend contract. All monetary amounts are **integer kopecks** (`amountKopecks`, `100 = 1 ₽`, max `1_000_000_000`). Dates are ISO-8601 UTC strings (`expenseDate` is `YYYY-MM-DD`).
+
+## Security, Sessions & Perimeter Guarantees
+- **Session cookie:** `kvit_sid` (`HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` when `COOKIE_SECURE=true` or `NODE_ENV=production`).
+- **Session store:** Redis 7 under key `kvit:sess:<sha256(token)>` with native TTL (`SESSION_TTL_DAYS`, default 14 days). Re-authenticating via `register`, `login`, or `demo` revokes any previous `kvit_sid` session (anti-session-fixation).
+- **Rate limiting:** Distributed via `RedisThrottlerStorage` (atomic Lua script on `kvit:rl:*`): global default `120 req/min`; stricter limits on `auth/register` (`15/min`), `auth/login` (`20/min`), `auth/demo` (`30/min`), `invites/:token` (`30/min`), `invites/:token/join` (`20/min`).
+- **CSRF & Content-Type guard (mutating `POST`/`PATCH`/`PUT`/`DELETE`):**
+  - Unknown `Origin` or `Sec-Fetch-Site: cross-site` → `403`.
+  - Form content types (`application/x-www-form-urlencoded`, `multipart/form-data`, `text/plain`) → `415`.
+- **Database isolation:** All group-scoped endpoints run under PostgreSQL role `kvit_app` (`NOSUPERUSER NOBYPASSRLS`) with `ENABLE` + `FORCE ROW LEVEL SECURITY` and transaction-local `app.current_user_id`.
+
+## Health
+- `GET /api/v1/health`
+  - `200 { status: "ok", db: "ok", redis: "ok" }`
+  - `503 { status: "degraded", db: "ok" | "error", redis: "ok" | "error" }`
 
 ## Auth & Session
-Session cookie: `kvit_sid` (`HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` when `COOKIE_SECURE=true`).
-
-- `GET /api/v1/health` → `200 { status: "ok", db: "ok" }`
 - `POST /api/v1/auth/register`
   - Body: `{ name: string (2..60), email: string, password: string (8..128) }`
-  - `201 { user: UserDto }` + `Set-Cookie: kvit_sid=...`
+  - `201 { user: UserDto }` + `Set-Cookie: kvit_sid=...` (revokes previous session if present)
   - `409` if email already registered
 - `POST /api/v1/auth/login`
   - Body: `{ email: string, password: string }`
-  - `200 { user: UserDto }` + `Set-Cookie: kvit_sid=...`
+  - `200 { user: UserDto }` + `Set-Cookie: kvit_sid=...` (revokes previous session if present)
   - `401` generic `"Неверный email или пароль"`
-- `POST /api/v1/auth/logout` → `204` (deletes session row & clears cookie)
-- `GET /api/v1/auth/me` → `200 { user: UserDto }` | `401`
+- `POST /api/v1/auth/demo` (enabled only when `ENABLE_DEMO_LOGIN=true` or non-production)
+  - Body: `{ persona?: "sasha" | "petya" | "dima" }` (defaults to `"sasha"`)
+  - `200 { user: UserDto }` + `Set-Cookie: kvit_sid=...` | `403` when demo login disabled
+- `POST /api/v1/auth/logout` → `204` (deletes `kvit:sess:<sha256>` in Redis & clears cookie)
+- `GET /api/v1/auth/me` (Auth required) → `200 { user: UserDto }` | `401`
+  - `UserDto`: `{ id: string, email: string, name: string }`
 
-## Groups & Invites (Auth Required unless noted)
+## Groups (Auth Required)
 - `GET /api/v1/groups` → `200 { groups: GroupListItemDto[] }`
+  - Computed via single SQL CTE (`SUM`/`COUNT`) in PostgreSQL without loading expense history into Node memory.
   - `GroupListItemDto`: `{ id, name, description, role, memberCount, totalExpensesKopecks, myBalanceKopecks, createdAt }`
 - `POST /api/v1/groups`
   - Body: `{ name: string (2..80), description?: string (0..240) }`
   - `201 { group: GroupListItemDto }`
 - `GET /api/v1/groups/:groupId` (Requires `GroupMemberGuard`)
-- `PATCH /api/v1/groups/:groupId` (Owner only) — `{ name?: string, description?: string }` → `200 { group }`
-- `POST /api/v1/groups/:groupId/expenses` / `PATCH /api/v1/groups/:groupId/expenses/:expenseId` (Author or owner) / `DELETE`
   - `200 GroupDetailDto`:
     - `group`: `{ id, name, description, ownerId, myRole, inviteToken, createdAt }`
-    - `members`: `{ userId, name, email, role, joinedAt }[]`
+    - `members`: `{ userId, name, role, joinedAt }[]` *(never includes `email`)*
     - `summary`: `{ totalExpensesKopecks, expensesCount, settlementsCount }`
     - `categoryBreakdown`: `{ category, label, totalKopecks, count, sharePercent }[]`
     - `balances`: `{ userId, name, paidKopecks, shareKopecks, settledOutKopecks, settledInKopecks, netBalanceKopecks }[]`
     - `transfers`: `{ fromUserId, fromUserName, toUserId, toUserName, amountKopecks }[]`
     - `operations`: `OperationDto[]` (chronological desc union of `type: 'expense'` and `type: 'settlement'`)
-- `POST /api/v1/groups/:groupId/invite/rotate` (Owner only) → `200 { inviteToken: string }`
-- `GET /api/v1/invites/:token` (Public — zero expense or member data leaked)
+- `PATCH /api/v1/groups/:groupId` (Requires `GroupMemberGuard`, Owner only)
+  - Body: `{ name?: string (2..80), description?: string (0..240) }`
+  - `200 { group: { id, name, description } }` | `403`
+- `POST /api/v1/groups/:groupId/invite/rotate` (Requires `GroupMemberGuard`, Owner only)
+  - `200 { inviteToken: string }` | `403`
+
+## Invites
+Backed by PostgreSQL `SECURITY DEFINER` functions (`public.kvit_preview_invite`, `public.kvit_join_by_invite`) so outsiders cannot query `groups` directly under RLS.
+
+- `GET /api/v1/invites/:token` (Public — returns only 4 safe fields; zero expense or member data leaked)
   - `200 { groupId, name, description, memberCount }` | `404`
 - `POST /api/v1/invites/:token/join` (Auth required, idempotent)
   - `200 { groupId, joined: boolean }` | `404`
@@ -44,7 +66,7 @@ Session cookie: `kvit_sid` (`HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` when 
 Categories: `food | transport | tickets | lodging | entertainment | other`.
 
 - `POST /api/v1/groups/:groupId/expenses`
-  - Body:
+  - Body (`splitMode: "equal"`):
     ```json
     {
       "title": "Ужин",
@@ -72,11 +94,15 @@ Categories: `food | transport | tickets | lodging | entertainment | other`.
     ```
   - Server enforces: `paidByUserId` and all participants belong to `:groupId`; `amountKopecks > 0`; manual `sum(shares) === amountKopecks`.
   - `201 { id: string }`
-- `DELETE /api/v1/groups/:groupId/expenses/:expenseId` (Expense creator or group owner only) → `204`
+- `PATCH /api/v1/groups/:groupId/expenses/:expenseId` (Expense author or group owner only)
+  - Body: same payload as `POST` (`CreateExpenseDto`).
+  - Acquires `FOR UPDATE` (`pessimistic_write`) row lock on the expense before replacing shares atomically.
+  - `200 { id: string }` | `403` | `404`
+- `DELETE /api/v1/groups/:groupId/expenses/:expenseId` (Expense author or group owner only) → `204`
 
 ## Settlements (Auth + `GroupMemberGuard`)
 - `POST /api/v1/groups/:groupId/settlements`
-  - Body: `{ fromUserId: string, toUserId: string, amountKopecks: number (>0), note?: string }`
+  - Body: `{ fromUserId: string, toUserId: string, amountKopecks: number (>0), note?: string (0..200) }`
   - Server enforces: both users belong to `:groupId`, `fromUserId !== toUserId`, `amountKopecks > 0`.
   - `201 { id: string }`
 - `DELETE /api/v1/groups/:groupId/settlements/:settlementId` (Recorder or group owner only) → `204`

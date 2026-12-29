@@ -1,6 +1,13 @@
 'use client';
 
-import { type ChangeEvent, type FC, type FormEvent, useEffect, useState } from 'react';
+import {
+  type ChangeEvent,
+  type FC,
+  type FormEvent,
+  type KeyboardEvent,
+  useEffect,
+  useState,
+} from 'react';
 import { AlertCircle, CheckCircle2 } from 'lucide-react';
 
 import {
@@ -14,6 +21,7 @@ import {
   useUpdateExpense,
 } from '~/shared/api/groups';
 import { formatRub, parseRubToKopecks } from '~/shared/lib/money';
+import { cn } from '~/shared/lib/utils';
 import { Button } from '~/shared/ui/button';
 import { Checkbox } from '~/shared/ui/checkbox';
 import {
@@ -27,7 +35,11 @@ import {
 import { Input } from '~/shared/ui/input';
 import { Label } from '~/shared/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~/shared/ui/select';
-import { Tabs, TabsList, TabsTrigger } from '~/shared/ui/tabs';
+
+const SPLIT_MODE_OPTIONS: ReadonlyArray<{ value: SplitMode; label: string }> = [
+  { value: 'equal', label: 'Поровну' },
+  { value: 'manual', label: 'Вручную' },
+];
 
 type AddExpenseDialogProps = {
   open: boolean;
@@ -126,10 +138,31 @@ export const AddExpenseDialog: FC<AddExpenseDialogProps> = ({
     }
   };
 
-  const handleSplitModeChange = (value: string) => {
-    const next = value as SplitMode;
+  const handleSplitModeChange = (next: SplitMode) => {
     setSplitMode(next);
     setFormError(null);
+  };
+
+  const handleSplitModeKeyDown = (e: KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
+    if (
+      e.key !== 'ArrowRight' &&
+      e.key !== 'ArrowLeft' &&
+      e.key !== 'ArrowDown' &&
+      e.key !== 'ArrowUp'
+    ) {
+      return;
+    }
+    e.preventDefault();
+    const delta = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1;
+    const nextIndex =
+      (currentIndex + delta + SPLIT_MODE_OPTIONS.length) % SPLIT_MODE_OPTIONS.length;
+    const nextOption = SPLIT_MODE_OPTIONS[nextIndex];
+    if (nextOption) {
+      handleSplitModeChange(nextOption.value);
+      const buttons =
+        e.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="radio"]');
+      buttons?.[nextIndex]?.focus();
+    }
   };
 
   const handleTitleChange = (e: ChangeEvent<HTMLInputElement>) => setTitle(e.target.value);
@@ -290,15 +323,37 @@ export const AddExpenseDialog: FC<AddExpenseDialogProps> = ({
           </div>
 
           <div className="space-y-2.5">
-            <Label>Как разделить</Label>
+            <Label id="expense-split-mode-label">Как разделить</Label>
 
-            <Tabs value={splitMode} onValueChange={handleSplitModeChange} className="w-full">
-              <TabsList className="grid w-full grid-cols-2">
-                <TabsTrigger value="equal">Поровну</TabsTrigger>
+            <div
+              role="radiogroup"
+              aria-labelledby="expense-split-mode-label"
+              className="grid w-full grid-cols-2 rounded-lg bg-[#F4F4F5] p-1"
+            >
+              {SPLIT_MODE_OPTIONS.map((option, index) => {
+                const isActive = splitMode === option.value;
 
-                <TabsTrigger value="manual">Вручную</TabsTrigger>
-              </TabsList>
-            </Tabs>
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={isActive}
+                    tabIndex={isActive ? 0 : -1}
+                    onClick={() => handleSplitModeChange(option.value)}
+                    onKeyDown={(e) => handleSplitModeKeyDown(e, index)}
+                    className={cn(
+                      'cursor-pointer rounded-md px-2.5 py-1 text-sm font-medium whitespace-nowrap transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#111111]',
+                      isActive
+                        ? 'bg-white text-[#111111] shadow-xs'
+                        : 'text-[#71717A] hover:text-[#111111]'
+                    )}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
 
             <div className="divide-y divide-[#E4E4E7] rounded-xl border border-[#E4E4E7] bg-white">
               {members.map((member) => {
@@ -362,7 +417,10 @@ export const AddExpenseDialog: FC<AddExpenseDialogProps> = ({
           </div>
 
           {formError ? (
-            <div className="rounded-lg border border-[#111111] bg-[#F4F4F5] px-3 py-2 text-xs text-[#111111]">
+            <div
+              role="alert"
+              className="rounded-lg border border-[#111111] bg-[#F4F4F5] px-3 py-2 text-xs text-[#111111]"
+            >
               {formError}
             </div>
           ) : null}

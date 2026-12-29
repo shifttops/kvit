@@ -7,7 +7,7 @@
 
 ### Как попасть в тестовую группу «Поездка в Минск»
 
-Тестовая группа с вымышленными участниками (**Саша**, **Петя**, **Дима**) и расходами из примера задания (`Ужин 6 000 ₽`, `Билеты 6 000 ₽`, `Такси 1 500 ₽`, итог `13 500 ₽`, 1 перевод `Дима → Пете 2 000 ₽`) уже предзаполнена при старте сервера:
+Тестовая группа с вымышленными участниками (**Саша**, **Петя**, **Дима**) и расходами из примера задания (`Ужин 6 000 ₽`, `Билеты 6 000 ₽`, `Такси 1 500 ₽`, итог `13 500 ₽`, 1 перевод `Дима → Пете 2 000 ₽`) предзаполняется при старте сервера:
 
 1. **В один клик (рекомендуется):** откройте https://kvit.cupworks.dev и нажмите **«Войти как Саша (демо)»** → откройте группу **«Поездка в Минск»**.
 2. **Через собственную регистрацию и приглашение:** зарегистрируйте новый аккаунт на `/register` и откройте инвайт-ссылку `https://kvit.cupworks.dev/invite/minsk-trip-demo-2026`.
@@ -25,21 +25,22 @@ cp .env.example .env
 docker compose up --build
 ```
 
-Сервис откроется на `http://localhost:8088` (Nginx проксирует `/` → Next.js и `/api/*` → NestJS). При старте `api` автоматически прогоняет TypeORM-миграции и идемпотентный демо-сид (`seed-demo.js`).
+Сервис откроется на `http://localhost:8088` (Nginx проксирует `/` → Next.js и `/api/*` → NestJS). При старте `api` автоматически прогоняет 7 TypeORM-миграций и идемпотентный демо-сид (`seed-demo.js`) под ролью-владельцем (`MIGRATION_DATABASE_URL`, `kvit`), после чего удаляет её из окружения (`unset MIGRATION_DATABASE_URL DB_APP_PASSWORD`) и запускает сервер под ограниченной runtime-ролью `kvit_app` (`NOSUPERUSER NOBYPASSRLS`).
 
 ### Локальная разработка и тесты
 
-Требуется Node.js 22+, `pnpm` и запущенный PostgreSQL (`docker compose up -d postgres`, порт `127.0.0.1:5440`):
+Требуется Node.js 22+, `pnpm`, а также PostgreSQL (`127.0.0.1:5440`) и Redis (`127.0.0.1:6394`):
 
 ```bash
+docker compose up -d postgres redis
 pnpm install
 pnpm migration:run
 pnpm seed:demo
 
-# Юнит-тесты расчётов и пограничных случаев
+# Юнит-тесты расчётного ядра и пограничных случаев
 pnpm --filter @kvit/api test
 
-# Интеграционные тесты прав доступа (IDOR, auth, инвайты) и E2E сценария Минска
+# Интеграционные и E2E-тесты: права доступа, CSRF, Минск + прямой SQL-тест Postgres RLS
 pnpm --filter @kvit/api test:e2e
 
 # Проверка типов, линтера и сборки обоих приложений
@@ -49,29 +50,30 @@ pnpm typecheck && pnpm lint && pnpm build
 ### Конфигурация и размещение
 
 - Пример конфигурации без секретов — в [`.env.example`](.env.example). Реальный `.env` в `.gitignore` и никогда не попадает в репозиторий.
-- **Продуктовое размещение:** выделенный VPS (Docker Compose [`compose.prod.yaml`](compose.prod.yaml): `postgres:16-alpine` с persistent volume, `kvit-api`, `kvit-web`, внутренний `nginx`), перед контейнерами — Traefik v3 с TLS (Cloudflare Origin Certificate) и DNS на `kvit.cupworks.dev` через Cloudflare (Full strict HTTPS). Сервис доступен публично без входа в хостинг.
+- **Продуктовое размещение:** выделенный VPS (Docker Compose [`compose.prod.yaml`](compose.prod.yaml): `postgres:16-alpine` с persistent volume, `redis:7-alpine`, `kvit-api`, `kvit-web`, внутренний `nginx:1.27-alpine` на `127.0.0.1`), перед контейнерами — Traefik v3 с HTTPS/HSTS (Cloudflare Origin Certificate) и DNS на `kvit.cupworks.dev` через Cloudflare (Full strict HTTPS). `/api/v1/health` проверяет одновременно PostgreSQL и Redis (`503` при деградации любого из них).
 
 ---
 
 ## 02. Архитектура и стек
 
 - **Монорепозиторий:** `pnpm` workspace с двумя изолированными приложениями:
-  - `apps/api` — **NestJS 11 + TypeORM + PostgreSQL 16** (строго `synchronize: false`, схема через миграции [`1735460000000-InitSchema.ts`](apps/api/src/database/migrations/1735460000000-InitSchema.ts)).
+  - `apps/api` — **NestJS 11 + TypeORM + PostgreSQL 16 + Redis 7 (`ioredis`)**. Строго `synchronize: false`; схема ведётся через **7 одноответственных миграций** в [`apps/api/src/database/migrations/`](apps/api/src/database/migrations/) (1 таблица = 1 миграция: `CreateUsersTable`, `CreateGroupsTable`, `CreateGroupMembersTable`, `CreateExpensesTable`, `CreateExpenseSharesTable`, `CreateSettlementsTable` + [`EnableGroupRls`](apps/api/src/database/migrations/1735460007000-EnableGroupRls.ts)). Бизнес-логика разделена на модульные сервисы: `GroupsService` (список `GET /api/v1/groups` агрегируется одним SQL CTE с `SUM`/`COUNT` в Postgres без загрузки истории в память Node), `ExpensesService` (row-level lock `FOR UPDATE` при редактировании), `SettlementsService` и `InvitesService`.
   - `apps/web` — **Next.js 15 (App Router) + TypeScript + Tailwind CSS 4 + shadcn/ui** по Feature-Sliced Design (`app → widgets → features → entities → shared`), TanStack Query + React Hook Form + Zod.
-- **Схема сущностей и путь одного расхода:** подробно описаны в [`docs/architecture/overview.md`](docs/architecture/overview.md), контракт API — в [`docs/api/contract.md`](docs/api/contract.md).
+- **Схема данных, RLS и API:** [`docs/architecture/overview.md`](docs/architecture/overview.md), [`docs/api/contract.md`](docs/api/contract.md), [`docs/knowledge/002-rls-and-redis-sessions.md`](docs/knowledge/002-rls-and-redis-sessions.md).
 
 ```
 Форма расхода (₽ → копейки)
-  → Nginx (same-origin /api/v1/*)
-  → AuthGuard (SHA-256 session lookup) + GroupMemberGuard (anti-IDOR) + ValidationPipe
-  → GroupsService.addExpense (проверка членства плательщика/долей + splitEqual/validateManualSplit)
-  → Postgres TX (INSERT expenses + expense_shares)
-  → GET /groups/:id → calculateGroupSummary → новые балансы, категории и список переводов
+  → Nginx (same-origin /api/v1/*, CSP, X-Frame-Options: DENY)
+  → CSRF Guard (Origin, Sec-Fetch-Site, JSON Content-Type) + RedisThrottlerStorage (Lua)
+  → AuthGuard (Redis O(1) kvit:sess:<sha256>) + GroupMemberGuard (anti-IDOR) + ValidationPipe
+  → ExpensesService.addExpense → RlsContextService.runAsUser (SET LOCAL app.current_user_id)
+  → Postgres TX под ролью kvit_app (ENABLE + FORCE RLS): INSERT expenses + expense_shares
+  → GET /groups/:id → calculateGroupSummary (а список GET /groups считается SQL CTE в Postgres)
 ```
 
 ### Рассмотренная альтернатива и выбор
 
-Рассматривал **монолит на Next.js (Route Handlers / Server Actions + Prisma)** — он быстрее собирается в один контейнер. Выбрал **раздельный NestJS API + Next.js FSD** за единым Nginx по трём причинам: чёткая граница доменной логики и прав доступа (Guards/DTO/миграции не смешаны с UI), удобное E2E-тестирование HTTP API через Supertest и готовность безболезненно вынести мобильный клиент или Telegram Mini App на тот же `/api/v1/*` контракт.
+Рассматривал **монолит на Next.js (Route Handlers / Server Actions + Prisma)** — он быстрее собирается в один контейнер. Выбрал **раздельный NestJS API + Next.js FSD** за единым Nginx по трём причинам: чёткая граница доменной логики, Guards/DTO и RLS-контекста отдельно от UI, удобное E2E-тестирование HTTP API и Postgres RLS через Supertest/TypeORM и готовность подключить мобильный клиент или Telegram Mini App к тому же `/api/v1/*` контракту.
 
 ---
 
@@ -85,36 +87,37 @@ pnpm typecheck && pnpm lint && pnpm build
 - **Возвраты долга:** запись в `settlements` обновляет балансы и историю операций, но **не меняет** общую сумму расходов группы.
 - **Допущения:** одна валюта (`₽`), возврат долга может отметить любой участник группы (с фиксацией автора `recordedByUserId`), редактировать/удалять расход может его автор или создатель группы, менять настройки группы и сбрасывать инвайт-ссылку — только создатель.
 
-### Безопасность и как проверили
+### Безопасность (Defense-in-Depth) и как проверили
 
-- **Аутентификация и сессии:** пароли хэшируются через Node `crypto.scrypt` + случайная соль + `timingSafeEqual`; токены сессий (32 байта) хранятся в Postgres как SHA-256 хэш и выдаются в `HttpOnly; SameSite=Lax; Secure` cookie; единое сообщение об ошибке входа (без перебора email).
-- **Защита данных группы:** `GroupMemberGuard` на всех `/groups/:groupId/*` маршрутах; сервер проверяет, что `paidByUserId`, участники деления и стороны перевода реально состоят в этой группе; публичный предпросмотр `/invites/:token` отдаёт только название группы и число участников (без расходов и списка email).
-- **Защита периметра:** глобальный `ValidationPipe` (`whitelist`, `forbidNonWhitelisted`), `@nestjs/throttler` на auth/invites, `helmet`, `server_tokens off` и bind только на `127.0.0.1` в prod за Traefik.
-- **Проверка:** юнит-тесты ([`balance-calculator.spec.ts`](apps/api/src/ledger/balance-calculator.spec.ts) — сценарий Минска до/после возврата, `100 ₽ / 3`, цикл `A→B→C→A`, точные пары, несовпадение суммы) и интеграционные тесты ([`access-control.spec.ts`](apps/api/test/access-control.spec.ts) — `401`, `403` IDOR, `400` на подмену чужого участника, приватность инвайта, права на `PATCH`/`DELETE`).
-- **Что доработать для полноценного прода:** подтверждение email и сброс пароля, аудит-лог изменений расходов, Redis для распределённого rate limiting, автоматические шифрованные 3-2-1 бэкапы Postgres и restore drills.
+- **Аутентификация и Redis-сессии:** пароли хэшируются через Node `crypto.scrypt` (`N=32768`) + случайная соль + `timingSafeEqual` (с dummy-проверкой при несуществующем email и единым текстом ошибки). Токены сессий (32 байта) хранятся в **Redis 7** под ключом `kvit:sess:<sha256>` с нативным TTL и выдаются в `HttpOnly; SameSite=Lax; Secure` cookie; при повторном входе/регистрации старая сессия отзывается (защита от session fixation).
+- **Изоляция групп на уровне приложения и БД (`FORCE RLS`):** поверх `GroupMemberGuard` на всех 5 групповых таблицах (`groups`, `group_members`, `expenses`, `expense_shares`, `settlements`) включены `ENABLE` и `FORCE ROW LEVEL SECURITY`. Runtime API работает от роли `kvit_app` (`NOSUPERUSER NOBYPASSRLS`), каждый запрос выполняется внутри `RlsContextService.runAsUser` (`SET LOCAL app.current_user_id`), а `RlsStartupCheckService` проверяет роль и `FORCE RLS` при запуске (fail-closed в prod и при `ENFORCE_RLS_ROLE=true`). Предпросмотр и вступление по инвайту идут через `SECURITY DEFINER`-функции `kvit_preview_invite` (только 4 безопасных поля) и `kvit_join_by_invite`; `GroupDetailDto.members` не раскрывает `email` участников.
+- **Периметр и конкурентность:** `PATCH /expenses/:id` берёт строчную блокировку `FOR UPDATE` (`pessimistic_write`) перед перезаписью долей; мутирующие запросы защищены CSRF-проверкой `Origin` + `Sec-Fetch-Site: cross-site` (`403`) и запретом HTML-form `Content-Type` (`415`); распределённый rate limiting реализован в [`RedisThrottlerStorage`](apps/api/src/redis/redis-throttler.storage.ts) через атомарный Lua-скрипт; включены `ValidationPipe` (`whitelist`, `forbidNonWhitelisted`), `helmet`, `Content-Security-Policy` + `X-Frame-Options: DENY` в Nginx и HSTS в Traefik.
+- **Проверка:** юнит-тесты ([`balance-calculator.spec.ts`](apps/api/src/ledger/balance-calculator.spec.ts)), HTTP/security E2E ([`access-control.spec.ts`](apps/api/test/access-control.spec.ts) — `401`, `403` IDOR, `400` подмена участника, CSRF `403`/`415`, отсутствие `email` в `members`, сценарий Минска и SQL-агрегация списка) и прямой SQL-тест изоляции БД ([`rls-isolation.spec.ts`](apps/api/test/rls-isolation.spec.ts) — подтверждает `0` строк для постороннего и отказ `42501` на кросс-групповой `INSERT`).
+- **Что доработать для полноценного прода:** подтверждение email и сброс пароля, аудит-лог изменений расходов, автоматические шифрованные 3-2-1 бэкапы Postgres с restore drills, отказоустойчивый Redis (Sentinel/Cluster).
 
 ---
 
 ## 04. Масштабирование до 100 000 DAU
 
-- **Оценка нагрузки:** 100 000 DAU × ~15 запросов/день ≈ 1.5 млн запросов/сутки (~17 RPS в среднем, **~150–250 RPS** в пике вечером пятницы/воскресенья, соотношение чтение/запись ≈ 85/15). При ~3 расходах на активного пользователя в неделю база прирастёт примерно на 40–50 млн строк `expenses + expense_shares` в год (~10–15 ГБ/год).
-- **Первое вероятное узкое место:** полный пересчёт итогов «на лету» при каждом `GET /groups` и `GET /groups/:id` — сейчас загружаются все расходы, доли и переводы группы и агрегируются в памяти Node. На долгих группах (соседи/команды с тысячами записей) и на списке групп (`GET /groups`) резко вырастут I/O, время джойнов и память API; вторым узким местом станет чтение таблицы `sessions` в Postgres на каждый запрос.
-- **Как проверить гипотезу:** включить `pg_stat_statements`, снять `EXPLAIN (ANALYZE, BUFFERS)` на запросы `expenses`/`expense_shares` и прогнать `k6`-тест на 250 RPS с профилем «90% мелких групп + 10% групп по 2 000 расходов», отслеживая p95/p99 и CPU/buffer hits Postgres.
+- **Оценка нагрузки:** 100 000 DAU × ~15 запросов/день ≈ 1.5 млн запросов/сутки (~17 RPS в среднем, **~150–250 RPS** в пике вечером пятницы/воскресенья, чтение/запись ≈ 85/15). При ~3 расходах на активного пользователя в неделю база прирастёт примерно на 40–50 млн строк `expenses + expense_shares` в год (~10–15 ГБ/год).
+- **Что уже разгружено:** сессии (`kvit:sess:*`) и распределённый rate limiting (`kvit:rl:*`) работают в Redis 7 в `O(1)` без обращений к Postgres, а список групп `GET /api/v1/groups` агрегируется одним SQL CTE в Postgres.
+- **Реальное следующее узкое место на 100k DAU:** `GET /api/v1/groups/:groupId` — сейчас для детального экрана загружается вся история расходов, долей и переводов группы для пересчёта сводки в Node. Для долгих групп (соседи, рабочие команды с тысячами операций) резко вырастут I/O, объём сериализации JSON и p99 latency.
+- **Как проверить гипотезу:** включить `pg_stat_statements`, снять `EXPLAIN (ANALYZE, BUFFERS)` на запросах `expenses`/`expense_shares`/`settlements` и прогнать `k6`-профиль на **250 RPS** («90% мелких групп + 10% долгих групп по 2 000+ расходов»), отслеживая p95/p99, buffer hits и CPU Postgres.
 - **Что изменить в первую очередь:**
-  1. **Инкрементальные агрегаты + курсорная пагинация:** завести таблицы `group_member_balances` и `group_stats`, обновляемые атомарно в транзакции записи расхода/перевода (с блокировкой строки группы `FOR UPDATE`), а историю операций отдавать курсорной пагинацией `(created_at, id)`. Тогда открытие группы станет `O(участники + 1 страница)` вместо `O(вся история)`.
-  2. **Redis для сессий и кэша сводок:** перенести `sessions` и горячие сводки групп в Redis (с инвалидацией при записи) — это снимет ~80% чтений с PostgreSQL и позволит горизонтально масштабировать `api` за балансировщиком.
+  1. **Инкрементальные агрегаты `group_member_balances` + курсорная пагинация:** вести денормализованные балансы участников и итоги по категориям, обновляя их атомарно в транзакции записи расхода/перевода (с `FOR UPDATE` на группе), а ленту операций отдавать курсорной пагинацией по уже созданным составным индексам `(group_id, created_at DESC, id DESC)` (`idx_expenses_group_created_id`, `idx_settlements_group_created_id`). Открытие группы станет `O(участники + 1 страница)` вместо `O(вся история)`.
+  2. **Redis read-through кэш горячих сводок групп:** кэшировать сводку активных групп в Redis с инвалидацией по `groupId` при записи, а `kvit-api` масштабировать горизонтально за балансировщиком (сессии и rate limiter уже stateless в Redis).
 
 ---
 
 ## 05. Работа с ИИ-агентом
 
-- **Инструменты и настройка:** Antigravity (`agy`) + Stitch MCP (монохромные прототипы всех 10 экранов в [`docs/design/`](docs/design)) + shadcn MCP (установка каноничных примитивов в `apps/web/src/shared/ui/`). В репозитории настроены версионируемые правила [`AGENTS.md`](AGENTS.md), скиллы (`.agents/skills/`) и PreToolUse-хук [`.agents/hooks/guard-secrets-and-money.mjs`](.agents/hooks/guard-secrets-and-money.mjs), который автоматически блокирует доступ агента к `.env` и использование `float`/`double` для денежных колонок в миграциях.
-- **Пример порученной задачи:** реализация чистого расчётного ядра (деление поровну с остатком, валидация ручных долей, пересчёт балансов, упрощение долгов) и покрытие пограничными тестами.
+- **Инструменты и настройка:** Antigravity (`agy`) + Stitch MCP (прототипы всех 10 экранов в [`docs/design/`](docs/design)) + shadcn MCP (компоненты в `apps/web/src/shared/ui/`). В репозитории версионируются правила [`AGENTS.md`](AGENTS.md), скиллы (`.agents/skills/`), база инженерных решений [`docs/knowledge/`](docs/knowledge/) и PreToolUse-хук [`.agents/hooks/guard-secrets-and-money.mjs`](.agents/hooks/guard-secrets-and-money.mjs), который блокирует доступ агента к `.env` и использование `float`/`double` для денежных колонок в миграциях.
+- **Пример порученной задачи:** реализация расчётного ядра (деление поровну с остатком, ручные доли, пересчёт балансов, упрощение переводов) и последующее усиление изоляции данных через PostgreSQL `FORCE RLS` и Redis-сессии.
 - **Фрагмент запроса / инвариантов:**
-  > *«Все суммы строго в целых копейках (`amountKopecks`). Реализуй `splitEqual` с детерминированным распределением остатка `total % N` (+1 копейка первым отсортированным участникам), `simplifyDebts` (сначала точные пары, затем жадный матчинг) и `calculateGroupSummary`, где возвраты долга не меняют `totalExpensesKopecks`. Покрой сценарием Минска, `100 ₽ / 3` и циклом `A → B → C → A`.»*
-- **Код и тесты:** [`apps/api/src/ledger/balance-calculator.ts`](apps/api/src/ledger/balance-calculator.ts), [`apps/api/src/ledger/balance-calculator.spec.ts`](apps/api/src/ledger/balance-calculator.spec.ts), [`apps/api/test/access-control.spec.ts`](apps/api/test/access-control.spec.ts).
+  > *«Все суммы строго в целых копейках (`amountKopecks`). Реализуй `splitEqual` с детерминированным остатком `total % N` (+1 копейка первым отсортированным участникам), `simplifyDebts` (сначала точные пары, затем жадный матчинг) и `calculateGroupSummary`, где возвраты долга не меняют `totalExpensesKopecks`. Покрой сценарием Минска, `100 ₽ / 3` и циклом `A → B → C → A`.»*
+- **Код и тесты:** [`balance-calculator.ts`](apps/api/src/ledger/balance-calculator.ts), [`balance-calculator.spec.ts`](apps/api/src/ledger/balance-calculator.spec.ts), [`rls-isolation.spec.ts`](apps/api/test/rls-isolation.spec.ts), [`access-control.spec.ts`](apps/api/test/access-control.spec.ts).
 - **Как проверил корректность:**
-  1. Прогнал юнит-тесты (проверил инварианты `sum(shares) === amount`, `sum(balances) === 0`, неизменность `13 500 ₽` после перевода Димы Пете и отсутствие потери копейки на `100 ₽ / 3`).
-  2. Прогнал Supertest E2E против реального PostgreSQL (проверил `401`/`403` IDOR, подмену чужого участника `400` и сценарий Минска по HTTP).
-  3. Проверил хук вручную (попытка записать `.env` и `amount_kopecks float` заблокированы с `deny`).
-  4. Поднял весь стек в Docker и проверил живой UI в браузере на десктопе (`1440px`) и мобилке (`375px`), сверив со Stitch-прототипами.
+  1. Юнит-тестами подтвердил инварианты `sum(shares) === amount`, `sum(balances) === 0`, неизменность `13 500 ₽` после возврата долга и отсутствие потери копейки на `100 ₽ / 3`.
+  2. Прогнал Supertest E2E и прямой SQL-тест изоляции против живых PostgreSQL + Redis (`401`/`403` IDOR, CSRF `403`/`415`, `0` строк для постороннего под `kvit_app`, SQLSTATE `42501` при чужом `INSERT`).
+  3. Проверил хук вручную (запись `.env` и `float` в денежных колонках отклоняются с `deny`).
+  4. Поднял стек в Docker и сверил живой UI на десктопе (`1440px`) и мобилке (`375px`) со Stitch-прототипами.

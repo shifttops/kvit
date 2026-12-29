@@ -60,12 +60,16 @@ export type GroupLedgerSummary = {
   transfers: SuggestedTransfer[];
 };
 
+function compareCodePoint(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 export function splitEqual(totalKopecks: number, participantIds: string[]): ShareAllocation[] {
-  if (!Number.isInteger(totalKopecks) || totalKopecks <= 0) {
+  if (!Number.isSafeInteger(totalKopecks) || totalKopecks <= 0) {
     throw new Error('Сумма расхода должна быть целым положительным числом копеек');
   }
 
-  const uniqueIds = Array.from(new Set(participantIds)).sort((a, b) => a.localeCompare(b));
+  const uniqueIds = Array.from(new Set(participantIds)).sort(compareCodePoint);
   if (uniqueIds.length === 0) {
     throw new Error('Нужно выбрать хотя бы одного участника для деления расхода');
   }
@@ -83,7 +87,7 @@ export function validateManualSplit(
   totalKopecks: number,
   shares: ShareAllocation[]
 ): ShareAllocation[] {
-  if (!Number.isInteger(totalKopecks) || totalKopecks <= 0) {
+  if (!Number.isSafeInteger(totalKopecks) || totalKopecks <= 0) {
     throw new Error('Сумма расхода должна быть целым положительным числом копеек');
   }
   if (shares.length === 0) {
@@ -97,7 +101,7 @@ export function validateManualSplit(
     if (seen.has(share.userId)) {
       throw new Error('Участник указан в делении дважды');
     }
-    if (!Number.isInteger(share.amountKopecks) || share.amountKopecks < 0) {
+    if (!Number.isSafeInteger(share.amountKopecks) || share.amountKopecks < 0) {
       throw new Error('Доля участника не может быть отрицательной');
     }
     seen.add(share.userId);
@@ -118,6 +122,12 @@ export function simplifyDebts(
   const creditors: Array<{ userId: string; name: string; amount: number }> = [];
 
   for (const member of balances) {
+    if (!Number.isSafeInteger(member.netBalanceKopecks)) {
+      throw new Error(
+        `Некорректный баланс участника ${member.userId}: ${member.netBalanceKopecks}`
+      );
+    }
+
     if (member.netBalanceKopecks < 0) {
       debtors.push({
         userId: member.userId,
@@ -133,10 +143,17 @@ export function simplifyDebts(
     }
   }
 
+  const sortDesc = (a: { amount: number; userId: string }, b: { amount: number; userId: string }) =>
+    b.amount - a.amount || compareCodePoint(a.userId, b.userId);
+
+  debtors.sort(sortDesc);
+  creditors.sort(sortDesc);
+
   const transfers: SuggestedTransfer[] = [];
 
   // Phase 1: Cancel exact-amount pairs first to avoid unnecessary splits.
-  for (let i = debtors.length - 1; i >= 0; i--) {
+  let i = 0;
+  while (i < debtors.length) {
     const exactCreditorIdx = creditors.findIndex((c) => c.amount === debtors[i].amount);
     if (exactCreditorIdx !== -1) {
       const debtor = debtors.splice(i, 1)[0];
@@ -148,13 +165,12 @@ export function simplifyDebts(
         toUserName: creditor.name,
         amountKopecks: debtor.amount,
       });
+    } else {
+      i += 1;
     }
   }
 
   // Phase 2: Greedily match largest remaining debtor with largest remaining creditor.
-  const sortDesc = (a: { amount: number; userId: string }, b: { amount: number; userId: string }) =>
-    b.amount - a.amount || a.userId.localeCompare(b.userId);
-
   while (debtors.length > 0 && creditors.length > 0) {
     debtors.sort(sortDesc);
     creditors.sort(sortDesc);
@@ -181,8 +197,10 @@ export function simplifyDebts(
   return transfers.sort(
     (a, b) =>
       b.amountKopecks - a.amountKopecks ||
-      a.fromUserName.localeCompare(b.fromUserName) ||
-      a.toUserName.localeCompare(b.toUserName)
+      compareCodePoint(a.fromUserName, b.fromUserName) ||
+      compareCodePoint(a.toUserName, b.toUserName) ||
+      compareCodePoint(a.fromUserId, b.fromUserId) ||
+      compareCodePoint(a.toUserId, b.toUserId)
   );
 }
 
@@ -209,6 +227,42 @@ export function calculateGroupSummary(
   let totalExpensesKopecks = 0;
 
   for (const expense of expenses) {
+    if (!Number.isSafeInteger(expense.amountKopecks) || expense.amountKopecks <= 0) {
+      throw new Error(`Некорректная сумма расхода ${expense.id}: ${expense.amountKopecks}`);
+    }
+
+    const payer = balanceMap.get(expense.paidByUserId);
+    if (!payer) {
+      throw new Error(
+        `Плательщик расхода ${expense.id} (${expense.paidByUserId}) не найден среди участников группы`
+      );
+    }
+
+    let sharesSum = 0;
+    for (const share of expense.shares) {
+      if (!Number.isSafeInteger(share.amountKopecks) || share.amountKopecks < 0) {
+        throw new Error(
+          `Некорректная доля участника ${share.userId} в расходе ${expense.id}: ${share.amountKopecks}`
+        );
+      }
+
+      const participant = balanceMap.get(share.userId);
+      if (!participant) {
+        throw new Error(
+          `Участник доли ${share.userId} в расходе ${expense.id} не найден среди участников группы`
+        );
+      }
+
+      sharesSum += share.amountKopecks;
+      participant.shareKopecks += share.amountKopecks;
+    }
+
+    if (sharesSum !== expense.amountKopecks) {
+      throw new Error(
+        `Сумма долей расхода ${expense.id} (${sharesSum}) не совпадает с суммой расхода (${expense.amountKopecks})`
+      );
+    }
+
     totalExpensesKopecks += expense.amountKopecks;
 
     const catEntry = categoryTotals.get(expense.category) ?? { totalKopecks: 0, count: 0 };
@@ -216,28 +270,30 @@ export function calculateGroupSummary(
     catEntry.count += 1;
     categoryTotals.set(expense.category, catEntry);
 
-    const payer = balanceMap.get(expense.paidByUserId);
-    if (payer) {
-      payer.paidKopecks += expense.amountKopecks;
-    }
-
-    for (const share of expense.shares) {
-      const participant = balanceMap.get(share.userId);
-      if (participant) {
-        participant.shareKopecks += share.amountKopecks;
-      }
-    }
+    payer.paidKopecks += expense.amountKopecks;
   }
 
   for (const settlement of settlements) {
+    if (!Number.isSafeInteger(settlement.amountKopecks) || settlement.amountKopecks <= 0) {
+      throw new Error(`Некорректная сумма расчёта ${settlement.id}: ${settlement.amountKopecks}`);
+    }
+
     const fromMember = balanceMap.get(settlement.fromUserId);
+    if (!fromMember) {
+      throw new Error(
+        `Отправитель расчёта ${settlement.id} (${settlement.fromUserId}) не найден среди участников группы`
+      );
+    }
+
     const toMember = balanceMap.get(settlement.toUserId);
-    if (fromMember) {
-      fromMember.settledOutKopecks += settlement.amountKopecks;
+    if (!toMember) {
+      throw new Error(
+        `Получатель расчёта ${settlement.id} (${settlement.toUserId}) не найден среди участников группы`
+      );
     }
-    if (toMember) {
-      toMember.settledInKopecks += settlement.amountKopecks;
-    }
+
+    fromMember.settledOutKopecks += settlement.amountKopecks;
+    toMember.settledInKopecks += settlement.amountKopecks;
   }
 
   const balances = Array.from(balanceMap.values())
@@ -245,7 +301,12 @@ export function calculateGroupSummary(
       ...b,
       netBalanceKopecks: b.paidKopecks - b.shareKopecks + b.settledOutKopecks - b.settledInKopecks,
     }))
-    .sort((a, b) => b.netBalanceKopecks - a.netBalanceKopecks || a.name.localeCompare(b.name));
+    .sort(
+      (a, b) =>
+        b.netBalanceKopecks - a.netBalanceKopecks ||
+        compareCodePoint(a.name, b.name) ||
+        compareCodePoint(a.userId, b.userId)
+    );
 
   const categoryBreakdown: CategoryBreakdownItem[] = Array.from(categoryTotals.entries())
     .map(([category, stats]) => ({
@@ -258,7 +319,7 @@ export function calculateGroupSummary(
           ? Math.round((stats.totalKopecks / totalExpensesKopecks) * 1000) / 10
           : 0,
     }))
-    .sort((a, b) => b.totalKopecks - a.totalKopecks);
+    .sort((a, b) => b.totalKopecks - a.totalKopecks || compareCodePoint(a.category, b.category));
 
   const transfers = simplifyDebts(balances);
 

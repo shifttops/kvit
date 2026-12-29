@@ -66,7 +66,12 @@ export const InviteDialog: FC<InviteDialogProps> = ({
 
         <div className="space-y-3 pt-1">
           <div className="flex gap-2">
-            <Input readOnly value={inviteUrl} className="font-mono text-xs text-[#52525B]" />
+            <Input
+              readOnly
+              aria-label="Ссылка-приглашение"
+              value={inviteUrl}
+              className="font-mono text-xs text-[#52525B]"
+            />
 
             <Button type="button" onClick={handleCopy} className="shrink-0">
               {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
@@ -74,6 +79,15 @@ export const InviteDialog: FC<InviteDialogProps> = ({
               {copied ? 'Скопировано' : 'Скопировать'}
             </Button>
           </div>
+
+          {rotateInvite.error ? (
+            <div
+              role="alert"
+              className="rounded-lg border border-[#111111] bg-[#F4F4F5] px-3 py-2 text-xs text-[#111111]"
+            >
+              {rotateInvite.error.message}
+            </div>
+          ) : null}
 
           {myRole === 'owner' ? (
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">

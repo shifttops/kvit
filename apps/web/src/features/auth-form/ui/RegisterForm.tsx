@@ -55,7 +55,7 @@ export const RegisterForm: FC<RegisterFormProps> = ({ nextUrl }) => {
   const handleTogglePassword = () => setShowPassword((prev) => !prev);
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center px-4 py-12">
+    <main className="flex min-h-screen flex-col items-center justify-center px-4 py-12">
       <div className="mb-6">
         <BrandMark />
       </div>
@@ -77,10 +77,16 @@ export const RegisterForm: FC<RegisterFormProps> = ({ nextUrl }) => {
               id="reg-name"
               autoComplete="name"
               placeholder="Например, Саша"
+              aria-invalid={Boolean(errors.name)}
+              aria-describedby={errors.name ? 'reg-name-error' : undefined}
               {...register('name')}
             />
 
-            {errors.name ? <p className="text-xs text-[#111111]">{errors.name.message}</p> : null}
+            {errors.name ? (
+              <p id="reg-name-error" className="text-xs text-[#111111]">
+                {errors.name.message}
+              </p>
+            ) : null}
           </div>
 
           <div className="space-y-1.5">
@@ -91,10 +97,16 @@ export const RegisterForm: FC<RegisterFormProps> = ({ nextUrl }) => {
               type="email"
               autoComplete="email"
               placeholder="sasha@example.com"
+              aria-invalid={Boolean(errors.email)}
+              aria-describedby={errors.email ? 'reg-email-error' : undefined}
               {...register('email')}
             />
 
-            {errors.email ? <p className="text-xs text-[#111111]">{errors.email.message}</p> : null}
+            {errors.email ? (
+              <p id="reg-email-error" className="text-xs text-[#111111]">
+                {errors.email.message}
+              </p>
+            ) : null}
           </div>
 
           <div className="space-y-1.5">
@@ -107,6 +119,8 @@ export const RegisterForm: FC<RegisterFormProps> = ({ nextUrl }) => {
                 autoComplete="new-password"
                 placeholder="••••••••"
                 className="pr-10"
+                aria-invalid={Boolean(errors.password)}
+                aria-describedby="reg-password-hint"
                 {...register('password')}
               />
 
@@ -114,19 +128,25 @@ export const RegisterForm: FC<RegisterFormProps> = ({ nextUrl }) => {
                 type="button"
                 onClick={handleTogglePassword}
                 aria-label={showPassword ? 'Скрыть пароль' : 'Показать пароль'}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-[#71717A] hover:text-[#111111] cursor-pointer"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer rounded p-1 text-[#71717A] hover:text-[#111111] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#111111]"
               >
                 {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
             </div>
 
-            <p className="text-xs text-[#71717A]">
+            <p
+              id="reg-password-hint"
+              className={errors.password ? 'text-xs text-[#111111]' : 'text-xs text-[#71717A]'}
+            >
               {errors.password ? errors.password.message : 'Минимум 8 символов'}
             </p>
           </div>
 
           {registerMutation.error ? (
-            <div className="rounded-lg border border-[#111111] bg-[#F4F4F5] px-3 py-2 text-xs text-[#111111]">
+            <div
+              role="alert"
+              className="rounded-lg border border-[#111111] bg-[#F4F4F5] px-3 py-2 text-xs text-[#111111]"
+            >
               {registerMutation.error.message}
             </div>
           ) : null}
@@ -146,6 +166,6 @@ export const RegisterForm: FC<RegisterFormProps> = ({ nextUrl }) => {
           Войти
         </Link>
       </p>
-    </div>
+    </main>
   );
 };

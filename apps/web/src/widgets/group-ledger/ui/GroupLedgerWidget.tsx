@@ -1,6 +1,6 @@
 'use client';
 
-import { type FC, useState } from 'react';
+import { type FC, type KeyboardEvent, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowLeft,
@@ -33,8 +33,8 @@ import {
   useGroupDetail,
 } from '~/shared/api/groups';
 import { formatRub } from '~/shared/lib/money';
+import { cn } from '~/shared/lib/utils';
 import { Button } from '~/shared/ui/button';
-import { Tabs, TabsList, TabsTrigger } from '~/shared/ui/tabs';
 
 type GroupLedgerWidgetProps = {
   groupId: string;
@@ -42,6 +42,12 @@ type GroupLedgerWidgetProps = {
 };
 
 type OperationFilter = 'all' | 'expense' | 'settlement';
+
+const OPERATION_FILTER_OPTIONS: ReadonlyArray<{ value: OperationFilter; label: string }> = [
+  { value: 'all', label: 'Все' },
+  { value: 'expense', label: 'Расходы' },
+  { value: 'settlement', label: 'Переводы' },
+];
 
 function pluralizeTransfers(count: number): string {
   const mod10 = count % 10;
@@ -103,7 +109,28 @@ export const GroupLedgerWidget: FC<GroupLedgerWidgetProps> = ({ groupId, current
 
   const handleOpenInvite = () => setInviteOpen(true);
   const handleOpenSettings = () => setSettingsOpen(true);
-  const handleFilterChange = (val: string) => setFilter(val as OperationFilter);
+
+  const handleFilterKeyDown = (e: KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
+    if (
+      e.key !== 'ArrowRight' &&
+      e.key !== 'ArrowLeft' &&
+      e.key !== 'ArrowDown' &&
+      e.key !== 'ArrowUp'
+    ) {
+      return;
+    }
+    e.preventDefault();
+    const delta = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1;
+    const nextIndex =
+      (currentIndex + delta + OPERATION_FILTER_OPTIONS.length) % OPERATION_FILTER_OPTIONS.length;
+    const nextOption = OPERATION_FILTER_OPTIONS[nextIndex];
+    if (nextOption) {
+      setFilter(nextOption.value);
+      const buttons =
+        e.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="radio"]');
+      buttons?.[nextIndex]?.focus();
+    }
+  };
 
   if (isLoading) {
     return (
@@ -292,15 +319,35 @@ export const GroupLedgerWidget: FC<GroupLedgerWidgetProps> = ({ groupId, current
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E4E4E7] px-5 py-4">
             <h2 className="text-base font-semibold text-[#111111]">История операций</h2>
 
-            <Tabs value={filter} onValueChange={handleFilterChange}>
-              <TabsList>
-                <TabsTrigger value="all">Все</TabsTrigger>
+            <div
+              role="radiogroup"
+              aria-label="Фильтр операций"
+              className="inline-flex items-center rounded-lg bg-[#F4F4F5] p-1"
+            >
+              {OPERATION_FILTER_OPTIONS.map((option, index) => {
+                const isActive = filter === option.value;
 
-                <TabsTrigger value="expense">Расходы</TabsTrigger>
-
-                <TabsTrigger value="settlement">Переводы</TabsTrigger>
-              </TabsList>
-            </Tabs>
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={isActive}
+                    tabIndex={isActive ? 0 : -1}
+                    onClick={() => setFilter(option.value)}
+                    onKeyDown={(e) => handleFilterKeyDown(e, index)}
+                    className={cn(
+                      'cursor-pointer rounded-md px-2.5 py-1 text-sm font-medium whitespace-nowrap transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#111111]',
+                      isActive
+                        ? 'bg-white text-[#111111] shadow-xs'
+                        : 'text-[#71717A] hover:text-[#111111]'
+                    )}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {deleteExpense.error || deleteSettlement.error ? (
@@ -363,7 +410,7 @@ export const GroupLedgerWidget: FC<GroupLedgerWidgetProps> = ({ groupId, current
                             onClick={handleDeleteSettle}
                             disabled={deleteSettlement.isPending}
                             aria-label="Удалить перевод"
-                            className="rounded-md p-1.5 text-[#A1A1AA] hover:bg-[#F4F4F5] hover:text-[#111111] cursor-pointer"
+                            className="cursor-pointer rounded-md p-2 text-[#A1A1AA] hover:bg-[#F4F4F5] hover:text-[#111111] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#111111]"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
@@ -417,7 +464,7 @@ export const GroupLedgerWidget: FC<GroupLedgerWidgetProps> = ({ groupId, current
                             type="button"
                             onClick={handleEdit}
                             aria-label={`Редактировать «${op.title}»`}
-                            className="rounded-md p-1.5 text-[#A1A1AA] hover:bg-[#F4F4F5] hover:text-[#111111] cursor-pointer"
+                            className="cursor-pointer rounded-md p-2 text-[#A1A1AA] hover:bg-[#F4F4F5] hover:text-[#111111] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#111111]"
                           >
                             <Pencil className="h-3.5 w-3.5" />
                           </button>
@@ -427,7 +474,7 @@ export const GroupLedgerWidget: FC<GroupLedgerWidgetProps> = ({ groupId, current
                             onClick={handleDelete}
                             disabled={deleteExpense.isPending}
                             aria-label={`Удалить «${op.title}»`}
-                            className="rounded-md p-1.5 text-[#A1A1AA] hover:bg-[#F4F4F5] hover:text-[#111111] cursor-pointer"
+                            className="cursor-pointer rounded-md p-2 text-[#A1A1AA] hover:bg-[#F4F4F5] hover:text-[#111111] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#111111]"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>

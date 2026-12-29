@@ -2,16 +2,16 @@ import { Controller, Get, HttpCode, HttpStatus, Param, Post, UseGuards } from '@
 import { Throttle } from '@nestjs/throttler';
 import { AuthGuard } from '../auth/auth.guard';
 import { type AuthUser, CurrentUser } from '../auth/current-user.decorator';
-import { GroupsService } from './groups.service';
+import { InvitesService } from './invites.service';
 
 @Controller('invites')
 export class InvitesController {
-  constructor(private readonly groupsService: GroupsService) {}
+  constructor(private readonly invitesService: InvitesService) {}
 
   @Get(':token')
   @Throttle({ default: { limit: 30, ttl: 60_000 } })
   preview(@Param('token') token: string) {
-    return this.groupsService.previewInvite(token);
+    return this.invitesService.previewInvite(token);
   }
 
   @Post(':token/join')
@@ -19,6 +19,6 @@ export class InvitesController {
   @UseGuards(AuthGuard)
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
   join(@Param('token') token: string, @CurrentUser() user: AuthUser) {
-    return this.groupsService.joinByInvite(token, user.id);
+    return this.invitesService.joinByInvite(token, user.id);
   }
 }

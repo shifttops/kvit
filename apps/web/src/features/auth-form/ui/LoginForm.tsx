@@ -68,7 +68,7 @@ export const LoginForm: FC<LoginFormProps> = ({ nextUrl }) => {
       : '/register';
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center px-4 py-12">
+    <main className="flex min-h-screen flex-col items-center justify-center px-4 py-12">
       <div className="mb-6">
         <BrandMark />
       </div>
@@ -89,10 +89,16 @@ export const LoginForm: FC<LoginFormProps> = ({ nextUrl }) => {
               type="email"
               autoComplete="email"
               placeholder="name@example.com"
+              aria-invalid={Boolean(errors.email)}
+              aria-describedby={errors.email ? 'login-email-error' : undefined}
               {...register('email')}
             />
 
-            {errors.email ? <p className="text-xs text-[#111111]">{errors.email.message}</p> : null}
+            {errors.email ? (
+              <p id="login-email-error" className="text-xs text-[#111111]">
+                {errors.email.message}
+              </p>
+            ) : null}
           </div>
 
           <div className="space-y-1.5">
@@ -105,6 +111,8 @@ export const LoginForm: FC<LoginFormProps> = ({ nextUrl }) => {
                 autoComplete="current-password"
                 placeholder="••••••••"
                 className="pr-10"
+                aria-invalid={Boolean(errors.password)}
+                aria-describedby={errors.password ? 'login-password-error' : undefined}
                 {...register('password')}
               />
 
@@ -112,19 +120,24 @@ export const LoginForm: FC<LoginFormProps> = ({ nextUrl }) => {
                 type="button"
                 onClick={handleTogglePassword}
                 aria-label={showPassword ? 'Скрыть пароль' : 'Показать пароль'}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-[#71717A] hover:text-[#111111] cursor-pointer"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer rounded p-1 text-[#71717A] hover:text-[#111111] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#111111]"
               >
                 {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
             </div>
 
             {errors.password ? (
-              <p className="text-xs text-[#111111]">{errors.password.message}</p>
+              <p id="login-password-error" className="text-xs text-[#111111]">
+                {errors.password.message}
+              </p>
             ) : null}
           </div>
 
           {serverError ? (
-            <div className="rounded-lg border border-[#111111] bg-[#F4F4F5] px-3 py-2 text-xs text-[#111111]">
+            <div
+              role="alert"
+              className="rounded-lg border border-[#111111] bg-[#F4F4F5] px-3 py-2 text-xs text-[#111111]"
+            >
               {serverError}
             </div>
           ) : null}
@@ -170,6 +183,6 @@ export const LoginForm: FC<LoginFormProps> = ({ nextUrl }) => {
           Зарегистрироваться
         </Link>
       </p>
-    </div>
+    </main>
   );
 };

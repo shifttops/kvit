@@ -5,10 +5,9 @@ import {
   ForbiddenException,
   Injectable,
 } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
 import type { AuthenticatedRequest } from '../auth/current-user.decorator';
 import { GroupMemberEntity } from '../database/entities/group-member.entity';
+import { RlsContextService } from '../database/rls-context.service';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -18,10 +17,7 @@ export type GroupScopedRequest = AuthenticatedRequest & {
 
 @Injectable()
 export class GroupMemberGuard implements CanActivate {
-  constructor(
-    @InjectRepository(GroupMemberEntity)
-    private readonly memberRepo: Repository<GroupMemberEntity>
-  ) {}
+  constructor(private readonly rlsContext: RlsContextService) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest<GroupScopedRequest>();
@@ -35,9 +31,12 @@ export class GroupMemberGuard implements CanActivate {
       throw new ForbiddenException('Нет доступа к группе');
     }
 
-    const membership = await this.memberRepo.findOne({
-      where: { groupId, userId: req.user.id },
-    });
+    const userId = req.user.id;
+    const membership = await this.rlsContext.runAsUser(userId, (manager) =>
+      manager.findOne(GroupMemberEntity, {
+        where: { groupId, userId },
+      })
+    );
     if (!membership) {
       throw new ForbiddenException('Вы не состоите в этой группе');
     }
