@@ -14,6 +14,7 @@ import { CreateExpenseSharesTable1735460005000 } from './migrations/173546000500
 import { CreateSettlementsTable1735460006000 } from './migrations/1735460006000-CreateSettlementsTable';
 import { EnableGroupRls1735460007000 } from './migrations/1735460007000-EnableGroupRls';
 import { HardenRlsAndPrivileges1735460008000 } from './migrations/1735460008000-HardenRlsAndPrivileges';
+import { InvitePreviewMembership1735460009000 } from './migrations/1735460009000-InvitePreviewMembership';
 
 export const ENTITIES = [
   UserEntity,
@@ -33,6 +34,7 @@ export const MIGRATIONS = [
   CreateSettlementsTable1735460006000,
   EnableGroupRls1735460007000,
   HardenRlsAndPrivileges1735460008000,
+  InvitePreviewMembership1735460009000,
 ];
 
 export const AppDataSource = new DataSource({

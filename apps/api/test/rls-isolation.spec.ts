@@ -30,6 +30,8 @@ interface InvitePreviewRow {
   name: string;
   description: string | null;
   member_count: number | string;
+  already_member: boolean;
+  group_id: string | null;
 }
 
 interface InviteJoinRow {
@@ -572,19 +574,52 @@ describe('PostgreSQL Row-Level Security (RLS) & Privilege Hardening', () => {
   });
 
   it('exposes only 3 safe columns from kvit_preview_invite and enforces session context on 1-arg kvit_join_by_invite', async () => {
+    // Unauthenticated preview returns already_member=false and group_id=null.
     const previewRows = (await appDataSource.query(`SELECT * FROM public.kvit_preview_invite($1)`, [
       inviteToken,
     ])) as InvitePreviewRow[];
     expect(previewRows).toHaveLength(1);
-    expect(Object.keys(previewRows[0]).sort()).toEqual(['description', 'member_count', 'name']);
+    expect(Object.keys(previewRows[0]).sort()).toEqual([
+      'already_member',
+      'description',
+      'group_id',
+      'member_count',
+      'name',
+    ]);
     expect({
       name: previewRows[0].name,
       description: previewRows[0].description,
       member_count: Number(previewRows[0].member_count),
+      already_member: previewRows[0].already_member,
+      group_id: previewRows[0].group_id,
     }).toEqual({
       name: 'Alice Secret Group',
       description: 'Strictly isolated via Postgres RLS',
       member_count: 2,
+      already_member: false,
+      group_id: null,
+    });
+
+    // Outsider Bob preview also gets already_member=false and group_id=null.
+    await appDataSource.transaction(async (manager) => {
+      await manager.query(`SELECT set_config('app.current_user_id', $1, true)`, [bobId]);
+      const bobPreview = (await manager.query(`SELECT * FROM public.kvit_preview_invite($1)`, [
+        inviteToken,
+      ])) as InvitePreviewRow[];
+      expect(bobPreview).toHaveLength(1);
+      expect(bobPreview[0].already_member).toBe(false);
+      expect(bobPreview[0].group_id).toBeNull();
+    });
+
+    // Member Alice preview gets already_member=true and group_id=aliceGroupId.
+    await appDataSource.transaction(async (manager) => {
+      await manager.query(`SELECT set_config('app.current_user_id', $1, true)`, [aliceId]);
+      const alicePreview = (await manager.query(`SELECT * FROM public.kvit_preview_invite($1)`, [
+        inviteToken,
+      ])) as InvitePreviewRow[];
+      expect(alicePreview).toHaveLength(1);
+      expect(alicePreview[0].already_member).toBe(true);
+      expect(alicePreview[0].group_id).toBe(aliceGroupId);
     });
 
     // Calling 1-arg kvit_join_by_invite WITHOUT app.current_user_id returns 0 rows and inserts nothing.

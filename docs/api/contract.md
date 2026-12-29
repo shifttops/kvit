@@ -61,8 +61,8 @@ Authoritative backend-to-frontend contract. All monetary amounts are **integer k
 ## Invites
 Backed by PostgreSQL `SECURITY DEFINER` functions (`public.kvit_preview_invite(text)`, `public.kvit_join_by_invite(text)`) so outsiders cannot query `groups` directly under RLS, and join always binds to the session-local `app.current_user_id`.
 
-- `GET /api/v1/invites/:token` (Public — returns only 3 safe fields; no `groupId`, expense, or member data leaked)
-  - `200 { name, description, memberCount }` | `404`
+- `GET /api/v1/invites/:token` (Public — returns `{ name, description, memberCount, alreadyMember }` for guests & non-members with NO `groupId`/member/expense leakage; when an authenticated session already belongs to the group, returns `alreadyMember: true` and `groupId`)
+  - `200 { name, description, memberCount, alreadyMember, groupId? }` | `404`
 - `POST /api/v1/invites/:token/join` (Auth required, idempotent)
   - `200 { groupId, joined: boolean }` | `404`
 

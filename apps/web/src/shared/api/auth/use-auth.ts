@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { ApiError, apiFetch } from '~/shared/api/client';
-import { AUTH_QUERY_KEY, GROUPS_QUERY_KEY } from '~/shared/api/query-keys';
+import { AUTH_QUERY_KEY, GROUPS_QUERY_KEY, INVITES_QUERY_KEY } from '~/shared/api/query-keys';
 
 import type { AuthResponse, LoginPayload, RegisterPayload } from './auth.model';
 import { clearLogoutIntent } from './logout-intent';
@@ -40,8 +40,12 @@ export function useLogin() {
       }),
     onSuccess: async (data) => {
       clearLogoutIntent();
-      await queryClient.cancelQueries({ queryKey: GROUPS_QUERY_KEY });
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: GROUPS_QUERY_KEY }),
+        queryClient.cancelQueries({ queryKey: INVITES_QUERY_KEY }),
+      ]);
       queryClient.removeQueries({ queryKey: GROUPS_QUERY_KEY });
+      queryClient.removeQueries({ queryKey: INVITES_QUERY_KEY });
       queryClient.setQueryData(AUTH_QUERY_KEY, data.user);
     },
   });
@@ -58,8 +62,12 @@ export function useRegister() {
       }),
     onSuccess: async (data) => {
       clearLogoutIntent();
-      await queryClient.cancelQueries({ queryKey: GROUPS_QUERY_KEY });
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: GROUPS_QUERY_KEY }),
+        queryClient.cancelQueries({ queryKey: INVITES_QUERY_KEY }),
+      ]);
       queryClient.removeQueries({ queryKey: GROUPS_QUERY_KEY });
+      queryClient.removeQueries({ queryKey: INVITES_QUERY_KEY });
       queryClient.setQueryData(AUTH_QUERY_KEY, data.user);
     },
   });
@@ -76,8 +84,12 @@ export function useDemoLogin() {
       }),
     onSuccess: async (data) => {
       clearLogoutIntent();
-      await queryClient.cancelQueries({ queryKey: GROUPS_QUERY_KEY });
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: GROUPS_QUERY_KEY }),
+        queryClient.cancelQueries({ queryKey: INVITES_QUERY_KEY }),
+      ]);
       queryClient.removeQueries({ queryKey: GROUPS_QUERY_KEY });
+      queryClient.removeQueries({ queryKey: INVITES_QUERY_KEY });
       queryClient.setQueryData(AUTH_QUERY_KEY, data.user);
     },
   });
@@ -92,8 +104,12 @@ export function useLogout() {
         method: 'POST',
       }),
     onSuccess: async () => {
-      await queryClient.cancelQueries({ queryKey: GROUPS_QUERY_KEY });
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: GROUPS_QUERY_KEY }),
+        queryClient.cancelQueries({ queryKey: INVITES_QUERY_KEY }),
+      ]);
       queryClient.removeQueries({ queryKey: GROUPS_QUERY_KEY });
+      queryClient.removeQueries({ queryKey: INVITES_QUERY_KEY });
       queryClient.setQueryData(AUTH_QUERY_KEY, null);
     },
   });

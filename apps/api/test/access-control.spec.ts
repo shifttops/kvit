@@ -332,7 +332,7 @@ describe('Kvit API — Access Control, CSRF, Auth Lifecycle & Minsk E2E', () => 
     expect(detailRes.body.members[0].email).toBeUndefined();
     const inviteToken: string = detailRes.body.group.inviteToken;
 
-    // Invite preview leaks ONLY { name, description, memberCount } — no groupId, expenses, or members.
+    // Unauthenticated guest preview leaks NO groupId, expenses, or members.
     const previewRes = await request(app.getHttpServer())
       .get(`/api/v1/invites/${inviteToken}`)
       .expect(200);
@@ -340,11 +340,39 @@ describe('Kvit API — Access Control, CSRF, Auth Lifecycle & Minsk E2E', () => 
       name: 'Приватная поездка',
       description: null,
       memberCount: 1,
+      alreadyMember: false,
     });
-    expect(Object.keys(previewRes.body).sort()).toEqual(['description', 'memberCount', 'name']);
+    expect(Object.keys(previewRes.body).sort()).toEqual([
+      'alreadyMember',
+      'description',
+      'memberCount',
+      'name',
+    ]);
     expect(previewRes.body.groupId).toBeUndefined();
     expect(previewRes.body.operations).toBeUndefined();
     expect(previewRes.body.members).toBeUndefined();
+
+    // Authenticated outsider preview also gets alreadyMember=false and NO groupId.
+    const outsiderPreviewRes = await outsider.agent
+      .get(`/api/v1/invites/${inviteToken}`)
+      .expect(200);
+    expect(outsiderPreviewRes.body).toEqual({
+      name: 'Приватная поездка',
+      description: null,
+      memberCount: 1,
+      alreadyMember: false,
+    });
+    expect(outsiderPreviewRes.body.groupId).toBeUndefined();
+
+    // Authenticated member preview gets alreadyMember=true and groupId for direct navigation.
+    const memberPreviewRes = await sasha.agent.get(`/api/v1/invites/${inviteToken}`).expect(200);
+    expect(memberPreviewRes.body).toEqual({
+      name: 'Приватная поездка',
+      description: null,
+      memberCount: 1,
+      alreadyMember: true,
+      groupId,
+    });
 
     // Joining via invite unlocks read access, is idempotent, and regular member cannot rotate invite or edit group.
     const firstJoin = await outsider.agent
@@ -413,6 +441,7 @@ describe('Kvit API — Access Control, CSRF, Auth Lifecycle & Minsk E2E', () => 
       name: 'Приватная поездка (обновлено)',
       description: null,
       memberCount: 2,
+      alreadyMember: false,
     });
     expect(rotatedPreview.body.groupId).toBeUndefined();
   });

@@ -132,6 +132,8 @@ export type InvitePreviewDto = {
   name: string;
   description: string | null;
   memberCount: number;
+  alreadyMember: boolean;
+  groupId?: string;
 };
 
 export type CreateGroupPayload = {

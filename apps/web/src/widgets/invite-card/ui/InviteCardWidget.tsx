@@ -3,10 +3,11 @@
 import { type FC, Suspense, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Loader2, Lock } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
+import { ArrowRight, CheckCircle2, Loader2, Lock } from 'lucide-react';
 
 import { useLogout, useMe } from '~/shared/api/auth';
-import { useInvitePreview, useJoinInvite } from '~/shared/api/groups';
+import { prefetchGroupDetail, useInvitePreview, useJoinInvite } from '~/shared/api/groups';
 import { BrandMark } from '~/shared/ui/BrandMark';
 import { Button } from '~/shared/ui/button';
 import { InviteCardSkeleton } from '~/shared/ui/skeleton';
@@ -18,6 +19,7 @@ type InviteCardWidgetProps = {
 
 const InviteCardContent: FC<InviteCardWidgetProps> = ({ token }) => {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const searchParams = useSearchParams();
   const autoJoin = searchParams.get('autojoin') === '1';
 
@@ -42,6 +44,9 @@ const InviteCardContent: FC<InviteCardWidgetProps> = ({ token }) => {
   const loginHref = `/login?next=${encodeURIComponent(autoJoinPath)}`;
   const registerHref = `/register?next=${encodeURIComponent(autoJoinPath)}`;
 
+  const isAlreadyMember = Boolean(user && invite?.alreadyMember && invite.groupId);
+  const existingGroupId = isAlreadyMember ? (invite?.groupId ?? null) : null;
+
   useEffect(() => {
     if (
       !autoJoin ||
@@ -62,6 +67,16 @@ const InviteCardContent: FC<InviteCardWidgetProps> = ({ token }) => {
 
     autoJoinTriggeredRef.current = triggerKey;
     setAutoJoinFailed(false);
+
+    if (invite.alreadyMember && invite.groupId) {
+      const targetGroupId = invite.groupId;
+      setIsRedirecting(true);
+      void prefetchGroupDetail(queryClient, targetGroupId).finally(() => {
+        router.replace(`/groups/${targetGroupId}`);
+      });
+      return;
+    }
+
     joinMutate(token, {
       onSuccess: (res) => {
         setIsRedirecting(true);
@@ -81,11 +96,22 @@ const InviteCardContent: FC<InviteCardWidgetProps> = ({ token }) => {
     invite,
     token,
     joinMutate,
+    queryClient,
     router,
   ]);
 
   const isActionPending =
     joinInvite.isPending || logout.isPending || isRedirecting || isSwitchingAccount;
+
+  const handleOpenExistingGroup = () => {
+    if (!existingGroupId || isActionPending) return;
+    logout.reset();
+    joinInvite.reset();
+    setIsRedirecting(true);
+    void prefetchGroupDetail(queryClient, existingGroupId).finally(() => {
+      router.push(`/groups/${existingGroupId}`);
+    });
+  };
 
   const handleJoin = () => {
     if (isActionPending) return;
@@ -171,8 +197,21 @@ const InviteCardContent: FC<InviteCardWidgetProps> = ({ token }) => {
 
   return (
     <div>
-      <span className="inline-flex items-center rounded-full border border-[#E4E4E7] bg-[#F4F4F5] px-3 py-1 text-xs font-medium text-[#52525B]">
-        Приглашение в группу
+      <span
+        className={
+          isAlreadyMember
+            ? 'inline-flex items-center gap-1.5 rounded-full border border-[#111111] bg-[#FAFAFA] px-3 py-1 text-xs font-medium text-[#111111]'
+            : 'inline-flex items-center rounded-full border border-[#E4E4E7] bg-[#F4F4F5] px-3 py-1 text-xs font-medium text-[#52525B]'
+        }
+      >
+        {isAlreadyMember ? (
+          <>
+            <CheckCircle2 className="h-3.5 w-3.5 text-[#111111]" />
+            Вы уже в группе
+          </>
+        ) : (
+          'Приглашение в группу'
+        )}
       </span>
 
       <h1 className="mt-4 break-words text-2xl font-bold text-[#111111]">{invite.name}</h1>
@@ -184,13 +223,26 @@ const InviteCardContent: FC<InviteCardWidgetProps> = ({ token }) => {
       ) : null}
 
       <div className="mt-5 flex items-start gap-2.5 rounded-xl border border-[#E4E4E7] bg-[#FAFAFA] px-3.5 py-3 text-xs leading-relaxed text-[#52525B]">
-        <Lock className="mt-0.5 h-4 w-4 shrink-0 text-[#71717A]" />
+        {isAlreadyMember ? (
+          <>
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#111111]" />
 
-        <span>
-          Участников в группе:{' '}
-          <strong className="tabular-nums text-[#111111]">{invite.memberCount}</strong> · Расходы
-          станут видны после вступления
-        </span>
+            <span>
+              Вы уже состоите в этой группе · Участников:{' '}
+              <strong className="tabular-nums text-[#111111]">{invite.memberCount}</strong>
+            </span>
+          </>
+        ) : (
+          <>
+            <Lock className="mt-0.5 h-4 w-4 shrink-0 text-[#71717A]" />
+
+            <span>
+              Участников в группе:{' '}
+              <strong className="tabular-nums text-[#111111]">{invite.memberCount}</strong> ·
+              Расходы станут видны после вступления
+            </span>
+          </>
+        )}
       </div>
 
       {authError ? (
@@ -220,15 +272,27 @@ const InviteCardContent: FC<InviteCardWidgetProps> = ({ token }) => {
 
           {user ? (
             <div className="mt-6 space-y-2.5">
-              <Button
-                type="button"
-                className="w-full"
-                onClick={handleJoin}
-                disabled={isActionPending}
-              >
-                {joinInvite.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-                {joinInvite.isPending ? 'Присоединяемся...' : `Присоединиться как ${user.name}`}
-              </Button>
+              {isAlreadyMember ? (
+                <Button
+                  type="button"
+                  className="w-full"
+                  onClick={handleOpenExistingGroup}
+                  disabled={isActionPending}
+                >
+                  Перейти в группу
+                  <ArrowRight className="h-4 w-4" />
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  className="w-full"
+                  onClick={handleJoin}
+                  disabled={isActionPending}
+                >
+                  {joinInvite.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                  {joinInvite.isPending ? 'Присоединяемся...' : `Присоединиться как ${user.name}`}
+                </Button>
+              )}
 
               <Button
                 type="button"

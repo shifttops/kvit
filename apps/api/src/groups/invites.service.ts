@@ -8,12 +8,16 @@ export interface InvitePreviewDto {
   name: string;
   description: string | null;
   memberCount: number;
+  alreadyMember: boolean;
+  groupId?: string;
 }
 
 interface InvitePreviewRow {
   name: string;
   description: string | null;
   member_count: number | string;
+  already_member: boolean;
+  group_id: string | null;
 }
 
 interface InviteJoinRow {
@@ -29,24 +33,30 @@ export class InvitesService {
     private readonly groupEvents: GroupEventsService
   ) {}
 
-  async previewInvite(token: string): Promise<InvitePreviewDto> {
+  async previewInvite(token: string, currentUserId?: string): Promise<InvitePreviewDto> {
     if (!token || token.length < 8 || token.length > 64) {
       throw new NotFoundException('Приглашение не найдено');
     }
 
-    const rows = (await this.dataSource.query(
-      'SELECT name, description, member_count FROM public.kvit_preview_invite($1)',
-      [token]
-    )) as InvitePreviewRow[];
+    const querySql =
+      'SELECT name, description, member_count, already_member, group_id FROM public.kvit_preview_invite($1)';
+    const rows = currentUserId
+      ? ((await this.rlsContext.runAsUser(currentUserId, (manager) =>
+          manager.query(querySql, [token])
+        )) as InvitePreviewRow[])
+      : ((await this.dataSource.query(querySql, [token])) as InvitePreviewRow[]);
     const row = rows[0];
     if (!row) {
       throw new NotFoundException('Приглашение не найдено или устарело');
     }
 
+    const alreadyMember = Boolean(row.already_member);
     return {
       name: row.name,
       description: row.description,
       memberCount: Number(row.member_count),
+      alreadyMember,
+      ...(alreadyMember && row.group_id ? { groupId: row.group_id } : {}),
     };
   }
 
