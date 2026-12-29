@@ -41,7 +41,9 @@ export const LoginForm: FC<LoginFormProps> = ({ nextUrl }) => {
     defaultValues: { email: '', password: '' },
   });
 
-  const isAuthPending = loginMutation.isPending || demoMutation.isPending;
+  const isLoginLocked = loginMutation.isPending || loginMutation.isSuccess;
+  const isDemoLocked = demoMutation.isPending || demoMutation.isSuccess;
+  const isAuthPending = isLoginLocked || isDemoLocked;
   const targetAfterAuth = sanitizeNextUrl(nextUrl);
   const serverError = loginMutation.error?.message ?? demoMutation.error?.message ?? null;
 
@@ -140,8 +142,12 @@ export const LoginForm: FC<LoginFormProps> = ({ nextUrl }) => {
           ) : null}
 
           <Button type="submit" className="w-full" disabled={isAuthPending}>
-            {loginMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-            {loginMutation.isPending ? 'Входим...' : 'Войти'}
+            {isLoginLocked ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+            {loginMutation.isSuccess
+              ? 'Переходим...'
+              : loginMutation.isPending
+                ? 'Входим...'
+                : 'Войти'}
           </Button>
         </form>
 
@@ -167,8 +173,12 @@ export const LoginForm: FC<LoginFormProps> = ({ nextUrl }) => {
             onClick={handleDemoClick}
             disabled={isAuthPending}
           >
-            {demoMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-            {demoMutation.isPending ? 'Открываем демо...' : 'Войти как Саша (демо)'}
+            {isDemoLocked ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+            {demoMutation.isSuccess
+              ? 'Переходим...'
+              : demoMutation.isPending
+                ? 'Открываем демо...'
+                : 'Войти как Саша (демо)'}
           </Button>
         </div>
       </div>

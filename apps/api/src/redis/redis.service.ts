@@ -31,6 +31,13 @@ export class RedisService implements OnModuleDestroy {
     return this.client;
   }
 
+  createSubscriber(): Redis {
+    return this.client.duplicate({
+      maxRetriesPerRequest: null,
+      enableReadyCheck: true,
+    });
+  }
+
   get(key: string): Promise<string | null> {
     return this.client.get(key);
   }

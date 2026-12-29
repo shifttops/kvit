@@ -1,3 +1,5 @@
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
@@ -74,7 +76,7 @@ describe('Kvit API — Access Control, CSRF, Auth Lifecycle & Minsk E2E', () => 
 
     app = moduleRef.createNestApplication();
     configureApp(app);
-    await app.init();
+    await app.listen(0, '127.0.0.1');
 
     await deleteRedisKeysByPattern(app.get(RedisService), 'kvit:rl:*');
   });
@@ -131,7 +133,10 @@ describe('Kvit API — Access Control, CSRF, Auth Lifecycle & Minsk E2E', () => 
       .expect(201);
     const user = res.body.user as { id: string; name: string; email: string };
     createdUserIds.push(user.id);
-    return { agent, user, email, password };
+    const setCookies = res.headers['set-cookie'];
+    const rawCookieHeader = Array.isArray(setCookies) ? setCookies[0] : setCookies;
+    const sessionCookie = typeof rawCookieHeader === 'string' ? rawCookieHeader.split(';')[0] : '';
+    return { agent, user, email, password, sessionCookie };
   };
 
   it('exposes db + redis health without throttling, safely handles j: cookies, and enforces CSRF + Content-Type guards', async () => {
@@ -633,5 +638,190 @@ describe('Kvit API — Access Control, CSRF, Auth Lifecycle & Minsk E2E', () => 
     const afterExpenseDelete = await sasha.agent.get(`/api/v1/groups/${groupId}`).expect(200);
     expect(afterExpenseDelete.body.summary.totalExpensesKopecks).toBe(1_200_000);
     expect(afterExpenseDelete.body.summary.expensesCount).toBe(2);
+  });
+
+  it('enforces SSE auth/membership guards and streams real-time group events over HTTP', async () => {
+    await request(app.getHttpServer()).get('/api/v1/groups/events').expect(401);
+
+    const sasha = await registerAgent('SseSasha');
+    const petya = await registerAgent('SsePetya');
+    const outsider = await registerAgent('SseOutsider');
+
+    const groupRes = await sasha.agent
+      .post('/api/v1/groups')
+      .set('Origin', ORIGIN)
+      .send({ name: 'SSE Live Group' })
+      .expect(201);
+    const groupId: string = groupRes.body.group.id;
+    createdGroupIds.push(groupId);
+
+    // Outsider cannot open group-scoped SSE stream (403 before stream opens).
+    await outsider.agent.get(`/api/v1/groups/${groupId}/events`).expect(403);
+
+    const detailRes = await sasha.agent.get(`/api/v1/groups/${groupId}`).expect(200);
+    const inviteToken: string = detailRes.body.group.inviteToken;
+    await petya.agent.post(`/api/v1/invites/${inviteToken}/join`).set('Origin', ORIGIN).expect(200);
+
+    const address = app.getHttpServer().address() as AddressInfo;
+
+    interface SseFrame {
+      event: string;
+      data: string;
+    }
+
+    const openSseClient = (path: string, cookie: string) =>
+      new Promise<{
+        statusCode: number;
+        headers: http.IncomingHttpHeaders;
+        nextEvent: (timeoutMs?: number) => Promise<SseFrame>;
+        close: () => Promise<void>;
+      }>((resolve, reject) => {
+        const req = http.get(
+          {
+            hostname: '127.0.0.1',
+            port: address.port,
+            path,
+            headers: {
+              Accept: 'text/event-stream',
+              Cookie: cookie,
+            },
+          },
+          (res) => {
+            const queue: SseFrame[] = [];
+            const waiters: Array<(frame: SseFrame) => void> = [];
+            let buffer = '';
+
+            res.setEncoding('utf8');
+            res.on('data', (chunk: string) => {
+              buffer += chunk;
+              let boundary = buffer.indexOf('\n\n');
+              while (boundary !== -1) {
+                const rawBlock = buffer.slice(0, boundary);
+                buffer = buffer.slice(boundary + 2);
+                boundary = buffer.indexOf('\n\n');
+
+                let event = 'message';
+                const dataLines: string[] = [];
+                for (const line of rawBlock.split('\n')) {
+                  if (line.startsWith('event:')) {
+                    event = line.slice('event:'.length).trim();
+                  } else if (line.startsWith('data:')) {
+                    dataLines.push(line.slice('data:'.length).trim());
+                  }
+                }
+                if (dataLines.length > 0) {
+                  const frame: SseFrame = { event, data: dataLines.join('\n') };
+                  const waiter = waiters.shift();
+                  if (waiter) {
+                    waiter(frame);
+                  } else {
+                    queue.push(frame);
+                  }
+                }
+              }
+            });
+
+            const nextEvent = (timeoutMs = 5_000) => {
+              const buffered = queue.shift();
+              if (buffered) {
+                return Promise.resolve(buffered);
+              }
+              return new Promise<SseFrame>((resolveFrame, rejectFrame) => {
+                const onFrame = (frame: SseFrame) => {
+                  clearTimeout(timer);
+                  resolveFrame(frame);
+                };
+                const timer = setTimeout(() => {
+                  const idx = waiters.indexOf(onFrame);
+                  if (idx !== -1) waiters.splice(idx, 1);
+                  rejectFrame(new Error(`Timed out waiting for SSE event on ${path}`));
+                }, timeoutMs);
+                timer.unref();
+                waiters.push(onFrame);
+              });
+            };
+
+            const close = () =>
+              new Promise<void>((resolveClose) => {
+                if (res.destroyed) {
+                  resolveClose();
+                  return;
+                }
+                res.once('close', () => resolveClose());
+                res.destroy();
+                req.destroy();
+              });
+
+            resolve({
+              statusCode: res.statusCode ?? 0,
+              headers: res.headers,
+              nextEvent,
+              close,
+            });
+          }
+        );
+
+        req.on('error', (err) => {
+          reject(err);
+        });
+      });
+
+    const groupStream = await openSseClient(
+      `/api/v1/groups/${groupId}/events`,
+      sasha.sessionCookie
+    );
+    const userStream = await openSseClient('/api/v1/groups/events', sasha.sessionCookie);
+
+    try {
+      expect(groupStream.statusCode).toBe(200);
+      expect(groupStream.headers['content-type']).toContain('text/event-stream');
+      expect(groupStream.headers['cache-control']).toBe('no-store, no-transform');
+      expect(groupStream.headers['x-accel-buffering']).toBe('no');
+
+      expect(userStream.statusCode).toBe(200);
+      expect(userStream.headers['content-type']).toContain('text/event-stream');
+
+      const groupConnected = await groupStream.nextEvent();
+      expect(groupConnected.event).toBe('connected');
+      expect(JSON.parse(groupConnected.data)).toEqual({ scope: 'group', groupId });
+
+      const userConnected = await userStream.nextEvent();
+      expect(userConnected.event).toBe('connected');
+      expect(JSON.parse(userConnected.data)).toEqual({ scope: 'user' });
+
+      // Another member creates an expense -> both SSE streams receive real-time invalidation signals.
+      await petya.agent
+        .post(`/api/v1/groups/${groupId}/expenses`)
+        .set('Origin', ORIGIN)
+        .send({
+          title: 'Кофе по дороге',
+          category: 'food',
+          amountKopecks: 80_000,
+          paidByUserId: petya.user.id,
+          splitMode: 'equal',
+          participantIds: [sasha.user.id, petya.user.id],
+        })
+        .expect(201);
+
+      const groupUpdate = await groupStream.nextEvent();
+      expect(groupUpdate.event).toBe('group_updated');
+      const groupPayload = JSON.parse(groupUpdate.data) as Record<string, unknown>;
+      expect(Object.keys(groupPayload).sort()).toEqual(['groupId', 'ts', 'type']);
+      expect(groupPayload).toMatchObject({
+        type: 'expense.created',
+        groupId,
+      });
+
+      const userUpdate = await userStream.nextEvent();
+      expect(userUpdate.event).toBe('groups_updated');
+      const userPayload = JSON.parse(userUpdate.data) as Record<string, unknown>;
+      expect(Object.keys(userPayload).sort()).toEqual(['groupId', 'ts', 'type']);
+      expect(userPayload).toMatchObject({
+        type: 'expense.created',
+        groupId,
+      });
+    } finally {
+      await Promise.all([groupStream.close(), userStream.close()]);
+    }
   });
 });

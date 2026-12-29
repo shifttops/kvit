@@ -33,6 +33,7 @@ import {
   useDeleteExpense,
   useDeleteSettlement,
   useGroupDetail,
+  useGroupEvents,
 } from '~/shared/api/groups';
 import { formatRub } from '~/shared/lib/money';
 import { cn } from '~/shared/lib/utils';
@@ -96,6 +97,7 @@ function renderCategoryIcon(category: ExpenseCategory) {
 
 export const GroupLedgerWidget: FC<GroupLedgerWidgetProps> = ({ groupId, currentUserId }) => {
   const { data, isLoading, error, refetch, isFetching } = useGroupDetail(groupId);
+  const realtimeStatus = useGroupEvents(groupId, Boolean(data));
   const deleteExpense = useDeleteExpense(groupId);
   const deleteSettlement = useDeleteSettlement(groupId);
 
@@ -274,6 +276,21 @@ export const GroupLedgerWidget: FC<GroupLedgerWidgetProps> = ({ groupId, current
                 {member.name}
               </span>
             ))}
+
+            {realtimeStatus === 'connected' ? (
+              <span
+                aria-live="polite"
+                title="Балансы и операции обновляются в реальном времени"
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#E4E4E7] bg-[#F4F4F5] px-2.5 py-1 text-xs font-medium text-[#52525B]"
+              >
+                <span className="relative flex h-1.5 w-1.5">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#111111]/40 motion-reduce:animate-none" />
+
+                  <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-[#111111]" />
+                </span>
+                Обновляется онлайн
+              </span>
+            ) : null}
           </div>
         </div>
 

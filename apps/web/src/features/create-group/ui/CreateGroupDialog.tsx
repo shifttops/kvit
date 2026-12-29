@@ -1,6 +1,6 @@
 'use client';
 
-import { type FC, useEffect, useRef } from 'react';
+import { type FC, useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useRouter } from 'next/navigation';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -39,6 +39,7 @@ export const CreateGroupDialog: FC<CreateGroupDialogProps> = ({ open, onOpenChan
   const createGroup = useCreateGroup();
   const resetMutation = createGroup.reset;
   const wasOpenRef = useRef(false);
+  const [isRedirecting, setIsRedirecting] = useState(false);
 
   const {
     register,
@@ -55,13 +56,17 @@ export const CreateGroupDialog: FC<CreateGroupDialogProps> = ({ open, onOpenChan
     wasOpenRef.current = open;
     if (!justOpened) return;
 
+    setIsRedirecting(false);
     reset({ name: '', description: '' });
     resetMutation();
   }, [open, reset, resetMutation]);
 
+  const isBusy = createGroup.isPending || isRedirecting;
+
   const handleDialogChange = (nextOpen: boolean) => {
-    if (createGroup.isPending && !nextOpen) return;
+    if (isBusy && !nextOpen) return;
     if (!nextOpen) {
+      setIsRedirecting(false);
       reset();
       resetMutation();
     }
@@ -73,7 +78,7 @@ export const CreateGroupDialog: FC<CreateGroupDialogProps> = ({ open, onOpenChan
   };
 
   const handleFormSubmit = (values: CreateGroupValues) => {
-    if (createGroup.isPending) return;
+    if (isBusy) return;
     createGroup.mutate(
       {
         name: values.name,
@@ -81,8 +86,7 @@ export const CreateGroupDialog: FC<CreateGroupDialogProps> = ({ open, onOpenChan
       },
       {
         onSuccess: (res) => {
-          reset();
-          onOpenChange(false);
+          setIsRedirecting(true);
           router.push(`/groups/${res.group.id}`);
         },
       }
@@ -91,7 +95,7 @@ export const CreateGroupDialog: FC<CreateGroupDialogProps> = ({ open, onOpenChan
 
   return (
     <Dialog open={open} onOpenChange={handleDialogChange}>
-      <DialogContent showCloseButton={!createGroup.isPending} className="sm:max-w-[460px]">
+      <DialogContent showCloseButton={!isBusy} className="sm:max-w-[460px]">
         <DialogHeader>
           <DialogTitle>Новая группа</DialogTitle>
 
@@ -107,6 +111,7 @@ export const CreateGroupDialog: FC<CreateGroupDialogProps> = ({ open, onOpenChan
             <Input
               id="group-name"
               placeholder="Например, Выходные в Минске"
+              disabled={isBusy}
               aria-invalid={Boolean(errors.name)}
               aria-describedby={errors.name ? 'group-name-error' : undefined}
               {...register('name')}
@@ -126,6 +131,7 @@ export const CreateGroupDialog: FC<CreateGroupDialogProps> = ({ open, onOpenChan
               id="group-desc"
               rows={3}
               placeholder="Билеты, жильё, общие ужины"
+              disabled={isBusy}
               aria-invalid={Boolean(errors.description)}
               aria-describedby={errors.description ? 'group-desc-error' : undefined}
               {...register('description')}
@@ -146,18 +152,17 @@ export const CreateGroupDialog: FC<CreateGroupDialogProps> = ({ open, onOpenChan
           ) : null}
 
           <DialogFooter>
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={handleClose}
-              disabled={createGroup.isPending}
-            >
+            <Button type="button" variant="ghost" onClick={handleClose} disabled={isBusy}>
               Отмена
             </Button>
 
-            <Button type="submit" disabled={createGroup.isPending}>
-              {createGroup.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-              {createGroup.isPending ? 'Создаём...' : 'Создать группу'}
+            <Button type="submit" disabled={isBusy}>
+              {isBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+              {isRedirecting
+                ? 'Открываем группу...'
+                : createGroup.isPending
+                  ? 'Создаём...'
+                  : 'Создать группу'}
             </Button>
           </DialogFooter>
         </form>

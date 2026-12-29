@@ -9,6 +9,7 @@ import { RlsContextService } from '../database/rls-context.service';
 import { calculateGroupSummary } from '../ledger/balance-calculator';
 import type { CreateGroupDto } from './dto/create-group.dto';
 import type { UpdateGroupDto } from './dto/update-group.dto';
+import { GroupEventsService } from './group-events.service';
 
 interface GroupListAggregateRow {
   id: string;
@@ -35,7 +36,10 @@ function toSafeInt(value: string | number, field: string): number {
 
 @Injectable()
 export class GroupsService {
-  constructor(private readonly rlsContext: RlsContextService) {}
+  constructor(
+    private readonly rlsContext: RlsContextService,
+    private readonly groupEvents: GroupEventsService
+  ) {}
 
   async listGroupsForUser(userId: string) {
     return this.rlsContext.runAsUser(userId, async (manager) => {
@@ -131,7 +135,7 @@ export class GroupsService {
   }
 
   async createGroup(userId: string, dto: CreateGroupDto) {
-    return this.rlsContext.runAsUser(userId, async (manager) => {
+    const created = await this.rlsContext.runAsUser(userId, async (manager) => {
       const group = await manager.save(
         manager.create(GroupEntity, {
           name: dto.name.trim(),
@@ -160,6 +164,9 @@ export class GroupsService {
         createdAt: group.createdAt.toISOString(),
       };
     });
+
+    await this.groupEvents.publishGroupEvent('group.created', created.id, [userId]);
+    return created;
   }
 
   async getGroupDetail(groupId: string, currentUserId: string, myRole: MemberRole) {
@@ -279,30 +286,44 @@ export class GroupsService {
       throw new ForbiddenException('Изменять настройки группы может только её создатель');
     }
 
-    return this.rlsContext.runAsUser(currentUserId, async (manager) => {
-      const group = await manager.findOne(GroupEntity, { where: { id: groupId } });
-      if (!group) {
-        throw new NotFoundException('Группа не найдена');
-      }
+    const { group: updatedGroup, memberUserIds } = await this.rlsContext.runAsUser(
+      currentUserId,
+      async (manager) => {
+        const group = await manager.findOne(GroupEntity, { where: { id: groupId } });
+        if (!group) {
+          throw new NotFoundException('Группа не найдена');
+        }
 
-      const patch: Partial<Pick<GroupEntity, 'name' | 'description'>> = {};
-      if (dto.name !== undefined) {
-        patch.name = dto.name.trim();
-      }
-      if (dto.description !== undefined) {
-        patch.description = dto.description === null ? null : dto.description.trim() || null;
-      }
+        const patch: Partial<Pick<GroupEntity, 'name' | 'description'>> = {};
+        if (dto.name !== undefined) {
+          patch.name = dto.name.trim();
+        }
+        if (dto.description !== undefined) {
+          patch.description = dto.description === null ? null : dto.description.trim() || null;
+        }
 
-      if (Object.keys(patch).length > 0) {
-        await manager.update(GroupEntity, { id: groupId }, patch);
-      }
+        if (Object.keys(patch).length > 0) {
+          await manager.update(GroupEntity, { id: groupId }, patch);
+        }
 
-      return {
-        id: group.id,
-        name: patch.name !== undefined ? patch.name : group.name,
-        description: patch.description !== undefined ? patch.description : group.description,
-      };
-    });
+        const members = await manager.find(GroupMemberEntity, {
+          where: { groupId },
+          select: { userId: true },
+        });
+
+        return {
+          group: {
+            id: group.id,
+            name: patch.name !== undefined ? patch.name : group.name,
+            description: patch.description !== undefined ? patch.description : group.description,
+          },
+          memberUserIds: members.map((m) => m.userId),
+        };
+      }
+    );
+
+    await this.groupEvents.publishGroupEvent('group.updated', groupId, memberUserIds);
+    return updatedGroup;
   }
 
   async rotateInviteToken(groupId: string, currentUserId: string, myRole: MemberRole) {
@@ -310,13 +331,32 @@ export class GroupsService {
       throw new ForbiddenException('Обновлять ссылку-приглашение может только создатель группы');
     }
 
-    return this.rlsContext.runAsUser(currentUserId, async (manager) => {
-      const nextToken = generateOpaqueToken(24);
-      const result = await manager.update(GroupEntity, { id: groupId }, { inviteToken: nextToken });
-      if (!result.affected) {
-        throw new NotFoundException('Группа не найдена');
+    const { inviteToken, memberUserIds } = await this.rlsContext.runAsUser(
+      currentUserId,
+      async (manager) => {
+        const nextToken = generateOpaqueToken(24);
+        const result = await manager.update(
+          GroupEntity,
+          { id: groupId },
+          { inviteToken: nextToken }
+        );
+        if (!result.affected) {
+          throw new NotFoundException('Группа не найдена');
+        }
+
+        const members = await manager.find(GroupMemberEntity, {
+          where: { groupId },
+          select: { userId: true },
+        });
+
+        return {
+          inviteToken: nextToken,
+          memberUserIds: members.map((m) => m.userId),
+        };
       }
-      return { inviteToken: nextToken };
-    });
+    );
+
+    await this.groupEvents.publishGroupEvent('invite.rotated', groupId, memberUserIds);
+    return { inviteToken };
   }
 }

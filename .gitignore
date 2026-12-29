@@ -9,5 +9,6 @@ coverage/
 .DS_Store
 .idea/
 *.log
+*.tsbuildinfo
 playwright-report/
 test-results/

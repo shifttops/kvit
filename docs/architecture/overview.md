@@ -29,6 +29,7 @@ erDiagram
 - **Аутентификация в production:** в [`compose.prod.yaml`](../../compose.prod.yaml) Redis запускается с `--requirepass "$REDIS_PASSWORD"`, а API подключается через `REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379`.
 - **Сессии (`kvit:sess:<sha256(token)>`):** O(1) lookup JSON `{ id, email, name }` с нативным TTL (`SESSION_TTL_DAYS`, по умолчанию 14 дней). Отзыв старой сессии при повторном входе/регистрации предотвращает session fixation; нестроковые cookie-значения (например `j:{...}` от `cookie-parser`) безопасно игнорируются.
 - **Распределённый rate limiter (`kvit:rl:<throttler>:<key>`):** [`RedisThrottlerStorage`](../../apps/api/src/redis/redis-throttler.storage.ts) выполняет атомарный Lua-скрипт (`INCR` + `PTTL` + `PEXPIRE` + `blockDuration`), общий для всех реплик API.
+- **Real-time SSE Pub/Sub (`kvit:evt:group:<id>`, `kvit:evt:user:<id>`):** [`GroupEventsService`](../../apps/api/src/groups/group-events.service.ts) использует выделенное subscriber-подключение (`createSubscriber()`) с ref-counted подписками, публикует zero-PII сигналы инвалидации строго **после коммита** транзакции, перепроверяет сессию на каждом 20-секундном heartbeat и работает за Nginx с `proxy_buffering off`.
 - **Healthcheck:** `GET /api/v1/health` помечен `@SkipThrottle()` и с таймаутом 3 с проверяет одновременно Postgres (`SELECT 1`) и Redis (`PING`), возвращая `503` при деградации любого из них.
 
 ## 8 одноответственных миграций

@@ -18,11 +18,14 @@ export {
   type SplitMode,
   type SuggestedTransferDto,
 } from './groups.model';
+export { type RealtimeStatus, useGroupEvents, useUserGroupsEvents } from './use-group-events';
 export {
+  fetchGroupDetail,
   groupDetailKey,
   GROUPS_QUERY_KEY,
   invitePreviewKey,
   INVITES_QUERY_KEY,
+  prefetchGroupDetail,
   useAddExpense,
   useAddSettlement,
   useCreateGroup,

@@ -40,12 +40,13 @@ export const RegisterForm: FC<RegisterFormProps> = ({ nextUrl }) => {
     defaultValues: { name: '', email: '', password: '' },
   });
 
+  const isAuthBusy = registerMutation.isPending || registerMutation.isSuccess;
   const targetAfterAuth = sanitizeNextUrl(nextUrl);
   const loginHref =
     targetAfterAuth !== '/groups' ? `/login?next=${encodeURIComponent(targetAfterAuth)}` : '/login';
 
   const handleFormSubmit = (values: RegisterFormValues) => {
-    if (registerMutation.isPending) return;
+    if (isAuthBusy) return;
     registerMutation.mutate(values);
   };
 
@@ -147,9 +148,13 @@ export const RegisterForm: FC<RegisterFormProps> = ({ nextUrl }) => {
             />
           ) : null}
 
-          <Button type="submit" className="w-full" disabled={registerMutation.isPending}>
-            {registerMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-            {registerMutation.isPending ? 'Создаём аккаунт...' : 'Зарегистрироваться'}
+          <Button type="submit" className="w-full" disabled={isAuthBusy}>
+            {isAuthBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+            {registerMutation.isSuccess
+              ? 'Переходим...'
+              : registerMutation.isPending
+                ? 'Создаём аккаунт...'
+                : 'Зарегистрироваться'}
           </Button>
         </form>
       </div>

@@ -1,6 +1,6 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { apiFetch } from '~/shared/api/client';
 import {
@@ -21,6 +21,25 @@ import type {
 
 export { groupDetailKey, GROUPS_QUERY_KEY, invitePreviewKey, INVITES_QUERY_KEY };
 
+export function fetchGroupDetail(groupId: string, signal?: AbortSignal): Promise<GroupDetailDto> {
+  return apiFetch<GroupDetailDto>(`/groups/${encodeURIComponent(groupId)}`, { signal });
+}
+
+export async function prefetchGroupDetail(
+  queryClient: QueryClient,
+  groupId: string
+): Promise<void> {
+  try {
+    await queryClient.prefetchQuery({
+      queryKey: groupDetailKey(groupId),
+      queryFn: ({ signal }) => fetchGroupDetail(groupId, signal),
+      staleTime: 5_000,
+    });
+  } catch {
+    // Best-effort prefetch; navigation still proceeds cleanly.
+  }
+}
+
 export function useGroups(enabled = true) {
   return useQuery({
     queryKey: GROUPS_QUERY_KEY,
@@ -35,8 +54,7 @@ export function useGroups(enabled = true) {
 export function useGroupDetail(groupId: string, enabled = true) {
   return useQuery({
     queryKey: groupDetailKey(groupId),
-    queryFn: ({ signal }) =>
-      apiFetch<GroupDetailDto>(`/groups/${encodeURIComponent(groupId)}`, { signal }),
+    queryFn: ({ signal }) => fetchGroupDetail(groupId, signal),
     enabled: Boolean(groupId) && enabled,
   });
 }
@@ -50,8 +68,11 @@ export function useCreateGroup() {
         method: 'POST',
         body: JSON.stringify(payload),
       }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: GROUPS_QUERY_KEY, exact: true });
+    onSuccess: async (data) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: GROUPS_QUERY_KEY, exact: true }),
+        prefetchGroupDetail(queryClient, data.group.id),
+      ]);
     },
   });
 }
@@ -68,11 +89,12 @@ export function useUpdateGroup(groupId: string) {
           body: JSON.stringify(payload),
         }
       ),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: groupDetailKey(groupId) });
-      void queryClient.invalidateQueries({ queryKey: GROUPS_QUERY_KEY, exact: true });
-      void queryClient.invalidateQueries({ queryKey: INVITES_QUERY_KEY });
-    },
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: groupDetailKey(groupId) }),
+        queryClient.invalidateQueries({ queryKey: GROUPS_QUERY_KEY, exact: true }),
+        queryClient.invalidateQueries({ queryKey: INVITES_QUERY_KEY }),
+      ]),
   });
 }
 
@@ -84,10 +106,11 @@ export function useRotateInvite(groupId: string) {
       apiFetch<{ inviteToken: string }>(`/groups/${encodeURIComponent(groupId)}/invite/rotate`, {
         method: 'POST',
       }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: groupDetailKey(groupId) });
-      void queryClient.invalidateQueries({ queryKey: INVITES_QUERY_KEY });
-    },
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: groupDetailKey(groupId) }),
+        queryClient.invalidateQueries({ queryKey: INVITES_QUERY_KEY }),
+      ]),
   });
 }
 
@@ -100,10 +123,11 @@ export function useAddExpense(groupId: string) {
         method: 'POST',
         body: JSON.stringify(payload),
       }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: groupDetailKey(groupId) });
-      void queryClient.invalidateQueries({ queryKey: GROUPS_QUERY_KEY, exact: true });
-    },
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: groupDetailKey(groupId) }),
+        queryClient.invalidateQueries({ queryKey: GROUPS_QUERY_KEY, exact: true }),
+      ]),
   });
 }
 
@@ -119,10 +143,11 @@ export function useUpdateExpense(groupId: string) {
           body: JSON.stringify(payload),
         }
       ),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: groupDetailKey(groupId) });
-      void queryClient.invalidateQueries({ queryKey: GROUPS_QUERY_KEY, exact: true });
-    },
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: groupDetailKey(groupId) }),
+        queryClient.invalidateQueries({ queryKey: GROUPS_QUERY_KEY, exact: true }),
+      ]),
   });
 }
 
@@ -137,10 +162,11 @@ export function useDeleteExpense(groupId: string) {
           method: 'DELETE',
         }
       ),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: groupDetailKey(groupId) });
-      void queryClient.invalidateQueries({ queryKey: GROUPS_QUERY_KEY, exact: true });
-    },
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: groupDetailKey(groupId) }),
+        queryClient.invalidateQueries({ queryKey: GROUPS_QUERY_KEY, exact: true }),
+      ]),
   });
 }
 
@@ -153,10 +179,11 @@ export function useAddSettlement(groupId: string) {
         method: 'POST',
         body: JSON.stringify(payload),
       }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: groupDetailKey(groupId) });
-      void queryClient.invalidateQueries({ queryKey: GROUPS_QUERY_KEY, exact: true });
-    },
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: groupDetailKey(groupId) }),
+        queryClient.invalidateQueries({ queryKey: GROUPS_QUERY_KEY, exact: true }),
+      ]),
   });
 }
 
@@ -171,10 +198,11 @@ export function useDeleteSettlement(groupId: string) {
           method: 'DELETE',
         }
       ),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: groupDetailKey(groupId) });
-      void queryClient.invalidateQueries({ queryKey: GROUPS_QUERY_KEY, exact: true });
-    },
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: groupDetailKey(groupId) }),
+        queryClient.invalidateQueries({ queryKey: GROUPS_QUERY_KEY, exact: true }),
+      ]),
   });
 }
 
@@ -196,10 +224,13 @@ export function useJoinInvite() {
       apiFetch<{ groupId: string; joined: boolean }>(`/invites/${encodeURIComponent(token)}/join`, {
         method: 'POST',
       }),
-    onSuccess: (data, token) => {
+    onSuccess: async (data, token) => {
       queryClient.removeQueries({ queryKey: groupDetailKey(data.groupId) });
-      void queryClient.invalidateQueries({ queryKey: GROUPS_QUERY_KEY, exact: true });
-      void queryClient.invalidateQueries({ queryKey: invitePreviewKey(token) });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: GROUPS_QUERY_KEY, exact: true }),
+        queryClient.invalidateQueries({ queryKey: invitePreviewKey(token) }),
+        prefetchGroupDetail(queryClient, data.groupId),
+      ]);
     },
   });
 }

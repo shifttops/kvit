@@ -1,6 +1,8 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
+import { GroupMemberEntity } from '../database/entities/group-member.entity';
 import { RlsContextService } from '../database/rls-context.service';
+import { GroupEventsService } from './group-events.service';
 
 export interface InvitePreviewDto {
   name: string;
@@ -23,7 +25,8 @@ interface InviteJoinRow {
 export class InvitesService {
   constructor(
     private readonly dataSource: DataSource,
-    private readonly rlsContext: RlsContextService
+    private readonly rlsContext: RlsContextService,
+    private readonly groupEvents: GroupEventsService
   ) {}
 
   async previewInvite(token: string): Promise<InvitePreviewDto> {
@@ -52,7 +55,7 @@ export class InvitesService {
       throw new NotFoundException('Приглашение не найдено или устарело');
     }
 
-    return this.rlsContext.runAsUser(userId, async (manager) => {
+    const result = await this.rlsContext.runAsUser(userId, async (manager) => {
       const rows = (await manager.query(
         'SELECT group_id, joined FROM public.kvit_join_by_invite($1)',
         [token]
@@ -67,5 +70,18 @@ export class InvitesService {
         joined: Boolean(row.joined),
       };
     });
+
+    if (result.joined) {
+      const memberUserIds = await this.rlsContext.runAsUser(userId, async (manager) => {
+        const members = await manager.find(GroupMemberEntity, {
+          where: { groupId: result.groupId },
+          select: { userId: true },
+        });
+        return members.map((m) => m.userId);
+      });
+      await this.groupEvents.publishGroupEvent('member.joined', result.groupId, memberUserIds);
+    }
+
+    return result;
   }
 }

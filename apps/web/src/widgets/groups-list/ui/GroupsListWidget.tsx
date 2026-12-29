@@ -6,7 +6,7 @@ import { ArrowRight, Link2, Plus, Users } from 'lucide-react';
 
 import { BalancePill } from '~/entities/ledger';
 import { CreateGroupDialog } from '~/features/create-group';
-import { useGroups } from '~/shared/api/groups';
+import { useGroups, useUserGroupsEvents } from '~/shared/api/groups';
 import { formatRub } from '~/shared/lib/money';
 import { Button } from '~/shared/ui/button';
 import { GroupsListSkeleton } from '~/shared/ui/skeleton';
@@ -22,6 +22,7 @@ function pluralizeMembers(count: number): string {
 
 export const GroupsListWidget: FC = () => {
   const { data: groups, isLoading, error, refetch, isFetching } = useGroups();
+  useUserGroupsEvents();
   const [createOpen, setCreateOpen] = useState(false);
 
   const handleOpenCreate = () => setCreateOpen(true);

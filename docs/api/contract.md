@@ -110,3 +110,13 @@ Categories: `food | transport | tickets | lodging | entertainment | other`.
   - Server and DB RLS policies enforce: both users belong to `:groupId`, `fromUserId !== toUserId`, `amountKopecks > 0`.
   - `201 { id: string }`
 - `DELETE /api/v1/groups/:groupId/settlements/:settlementId` (Recorder or group owner only) → `204`
+
+## Real-Time Updates (SSE over Redis Pub/Sub)
+- `GET /api/v1/groups/events` *(Auth required, `@SkipThrottle()`, `text/event-stream`)*
+  - Emits `event: connected` immediately (`{"scope":"user"}`), then `event: groups_updated` with zero-PII invalidation payload `{"type","groupId","ts"}` whenever any group the user belongs to changes.
+- `GET /api/v1/groups/:groupId/events` *(Auth + `GroupMemberGuard`, `@SkipThrottle()`, `text/event-stream`)*
+  - Emits `event: connected` immediately (`{"scope":"group","groupId":"..."}`), then `event: group_updated` with `{"type","groupId","ts"}` on `group.updated`, `invite.rotated`, `member.joined`, `expense.created|updated|deleted`, and `settlement.created|deleted`.
+- Security & streaming guarantees:
+  - Events are published strictly **after** PostgreSQL transaction commit via Redis Pub/Sub (`kvit:evt:group:<id>` and `kvit:evt:user:<id>`).
+  - Payloads contain zero PII or financial data; clients refetch through RLS-protected REST endpoints.
+  - Per-user concurrent stream cap (`12`, evicting oldest), 20s `: keep-alive` heartbeat with live Redis session re-verification (revoked/expired sessions close automatically), and Nginx `proxy_buffering off` + `Cache-Control: no-store, no-transform`.

@@ -9,37 +9,48 @@ import { GroupMemberEntity } from '../database/entities/group-member.entity';
 import { SettlementEntity } from '../database/entities/settlement.entity';
 import { RlsContextService } from '../database/rls-context.service';
 import type { CreateSettlementDto } from './dto/create-settlement.dto';
+import { GroupEventsService } from './group-events.service';
 
 @Injectable()
 export class SettlementsService {
-  constructor(private readonly rlsContext: RlsContextService) {}
+  constructor(
+    private readonly rlsContext: RlsContextService,
+    private readonly groupEvents: GroupEventsService
+  ) {}
 
   async addSettlement(groupId: string, currentUserId: string, dto: CreateSettlementDto) {
     if (dto.fromUserId === dto.toUserId) {
       throw new BadRequestException('Отправитель и получатель перевода должны отличаться');
     }
 
-    return this.rlsContext.runAsUser(currentUserId, async (manager) => {
-      const members = await manager.find(GroupMemberEntity, { where: { groupId } });
-      const memberIds = new Set(members.map((m) => m.userId));
+    const { id, memberUserIds } = await this.rlsContext.runAsUser(
+      currentUserId,
+      async (manager) => {
+        const members = await manager.find(GroupMemberEntity, { where: { groupId } });
+        const memberUserIds = members.map((m) => m.userId);
+        const memberIds = new Set(memberUserIds);
 
-      if (!memberIds.has(dto.fromUserId) || !memberIds.has(dto.toUserId)) {
-        throw new BadRequestException('Оба участника перевода должны состоять в этой группе');
+        if (!memberIds.has(dto.fromUserId) || !memberIds.has(dto.toUserId)) {
+          throw new BadRequestException('Оба участника перевода должны состоять в этой группе');
+        }
+
+        const saved = await manager.save(
+          manager.create(SettlementEntity, {
+            groupId,
+            fromUserId: dto.fromUserId,
+            toUserId: dto.toUserId,
+            amountKopecks: dto.amountKopecks,
+            note: dto.note?.trim() || null,
+            recordedByUserId: currentUserId,
+          })
+        );
+
+        return { id: saved.id, memberUserIds };
       }
+    );
 
-      const saved = await manager.save(
-        manager.create(SettlementEntity, {
-          groupId,
-          fromUserId: dto.fromUserId,
-          toUserId: dto.toUserId,
-          amountKopecks: dto.amountKopecks,
-          note: dto.note?.trim() || null,
-          recordedByUserId: currentUserId,
-        })
-      );
-
-      return { id: saved.id };
-    });
+    await this.groupEvents.publishGroupEvent('settlement.created', groupId, memberUserIds);
+    return { id };
   }
 
   async deleteSettlement(
@@ -48,7 +59,7 @@ export class SettlementsService {
     currentUserId: string,
     myRole: MemberRole
   ) {
-    return this.rlsContext.runAsUser(currentUserId, async (manager) => {
+    const memberUserIds = await this.rlsContext.runAsUser(currentUserId, async (manager) => {
       const settlement = await manager.findOne(SettlementEntity, {
         where: { id: settlementId, groupId },
       });
@@ -61,6 +72,13 @@ export class SettlementsService {
         );
       }
       await manager.delete(SettlementEntity, { id: settlement.id, groupId });
+      const members = await manager.find(GroupMemberEntity, {
+        where: { groupId },
+        select: { userId: true },
+      });
+      return members.map((m) => m.userId);
     });
+
+    await this.groupEvents.publishGroupEvent('settlement.deleted', groupId, memberUserIds);
   }
 }
